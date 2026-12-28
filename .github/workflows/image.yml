@@ -1,0 +1,67 @@
+name: image
+
+on:
+  push:
+    branches: [main]
+    tags: ['20[0-9][0-9].[0-9][0-9].*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  IMAGE: ghcr.io/joseph2207/bps-modular
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: bps:ci
+          build-args: |
+            IMAGE_TAG=${{ github.ref_name }}
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha
+          # mode=min: only final-image layers; the large env layer must not churn the 10 GB cache
+          cache-to: type=gha,mode=min
+      - name: Tests in the image
+        run: |
+          docker run --rm --entrypoint /opt/conda/envs/orchestrator/bin/python \
+            -v "$PWD/tests:/opt/bps/tests:ro" -v "$PWD/services:/opt/bps/services:ro" -w /opt/bps bps:ci \
+            -m pytest -q -p no:cacheprovider tests
+      - name: Five versions listed
+        run: |
+          out=$(docker run --rm bps:ci versions)
+          echo "$out"
+          [ "$(echo "$out" | cut -d' ' -f1 | tr '\n' ' ')" = "4.4.2 4.4.3 4.4.4 4.4.5 4.5.0 " ]
+      - name: Intellect L1 service image
+        # Inputs and dem/ in the work folder, as on ESA MAAP Processing. 4 GB of memory makes the job stop at the
+        # memory check, before any network call; it must end with exit code 1 and still write its report.
+        run: |
+          docker buildx build --builder default --load --build-arg BASE_IMAGE=bps:ci -t bps:l1 services/l1
+          w=$(mktemp -d); mkdir "$w/dem"
+          printf '%s\n' RAW_0S=BIO_S1_RAW__0S_20261216T004802_20261216T004918_T_G01_M06_C07_T001_F013_01_E2IC78 \
+            BPS_version=4.5.0 Token=not-a-real-token Mission_phase=TOMOGRAPHIC Global_coverage_id=1 Baseline=02 \
+            > "$w/FSTEP-WPS-INPUT.properties"
+          code=0; docker run --rm --memory 4g -v "$w:/home/worker/workDir" bps:l1 ignored-argument > out.txt 2>&1 || code=$?
+          cat out.txt
+          [ "$code" = 1 ] && grep -q "needs at least 20 GB" out.txt && ls "$w"/outDir/report/BPS_report_*.zip
+      - name: Publish the tested image
+        if: github.ref_type == 'tag'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for t in "$GITHUB_REF_NAME" latest; do docker tag bps:ci "$IMAGE:$t"; docker push "$IMAGE:$t"; done

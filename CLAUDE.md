@@ -1,0 +1,23 @@
+# Project memory
+
+Goal: one ESA MAAP Processing (Intellect) Docker service per BPS level (L1, L1C, L2A, L2B), each with every BPS
+version 4.4.2 to 4.5.0, usable by non-experts. L1 is done first. Input retrieval and processor installation
+follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
+
+## How to work
+- Use the Ponytail plugin to plan and write code. Answer concisely. Ask when a choice is the owner's.
+- If access, a domain, a document or a token is missing, say exactly what and stop. No guessing or mocking.
+- Before "done": run the tests and paste the summary line, CI green on the PR, Ponytail review of the diff
+  (fix what affects correctness, list the rest in the PR), and say what was not verified.
+- Save the owner's corrections here.
+
+## Decisions
+- Baseline input: sets the L1 products' baseline and the preferred AUX_INS/AUX_PP1. ORB, ATT and TEC are
+  matched on the RAW_0S baseline, as in BPS-L0-to-L2B.
+
+## Corrections
+- Web access: ask for the exact page needed (e.g.
+  https://cgi-italy.github.io/insula/docs/components/intellect/develop.html), not the whole domain.
+
+## Gotcha
+- This repository uses SHA-256 object IDs: a fresh clone may need `git init --object-format=sha256`.
