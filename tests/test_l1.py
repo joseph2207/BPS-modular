@@ -1,0 +1,202 @@
+"""The L1 job against a fake MAAP (token, catalogue, downloads) and stand-in BPS processors."""
+import io
+import json
+import sys
+import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from bpsrun import __main__, config, preflight
+
+SPAN = "20261216T004802_20261216T004918"
+RAW = f"BIO_S1_RAW__0S_{SPAN}_T_G01_M06_C07_T001_F013_01_E2IC78"
+RAW0M = "BIO_S1_RAW__0M_20261216T004700_20261216T005000_T_G01_M06_C07_T001_F____01_E2IC70"
+DAY = "20261216T000000_20261216T235959"
+ORB, ATT, TEC = (f"BIO_AUX_{t}_{DAY}_01_E00001" for t in ("ORB___", "ATT___", "TEC___"))
+FOREVER = "20260101T000000_20361231T235959"
+INS01, INS02 = f"BIO_AUX_INS____{FOREVER}_01_F00000", f"BIO_AUX_INS____{FOREVER}_02_E00000"
+PP1 = f"BIO_AUX_PP1____{FOREVER}_02_E00000"
+CATALOGUE = {"S1_RAW__0S": [RAW], "S1_RAW__0M": [RAW0M], "AUX_ORB___": [ORB], "AUX_ATT___": [ATT],
+             "AUX_TEC___": [TEC], "AUX_INS___": [INS01, INS02], "AUX_PP1___": [PP1]}
+SECRET = "offline-secret-token"
+
+# the stand-in BPS env: `python` answers for auxread, the two processors write BPS-named outputs
+PYTHON = """import json, os, sys
+kind, product = sys.argv[3], sys.argv[4]
+if os.environ.get("STUB_UNREADABLE", "no-such-id") in product:
+    print(json.dumps({"ok": False, "error": "bad schema"}))
+else:
+    print(json.dumps({"ok": True, "iono": True, "dem": "x", "dem_missing": os.environ.get("STUB_DEM_MISSING")}))
+"""
+FRAMING = """import sys, xml.etree.ElementTree as ET
+from pathlib import Path
+out = Path(ET.parse(sys.argv[-1]).findtext(".//Output/File_Dir"))
+for i, frame in enumerate((61, 62)):
+    (out / f"f{i}.EOF").write_text(f'''<Earth_Explorer_File><Data_Block><frame_id>{frame}</frame_id>
+<frame_status>NOMINAL</frame_status><frame_start_time>UTC=2026-12-16T00:48:{10 + 20 * i}.000000</frame_start_time>
+<frame_stop_time>UTC=2026-12-16T00:48:{31 + 20 * i}.000000</frame_stop_time>
+<ops_angle_start>10</ops_angle_start></Data_Block></Earth_Explorer_File>''')
+"""
+L1 = """import os, sys, xml.etree.ElementTree as ET
+from pathlib import Path
+jo = ET.parse(sys.argv[-1])
+frame = next(p.findtext("Value") for p in jo.iter("Proc_Parameter") if p.findtext("Name") == "frame_id")
+if frame == os.environ.get("STUB_FAIL_FRAME"):
+    print("x [1]: [E] boom in frame", frame)
+    sys.exit(128)
+if os.environ.get("STUB_WGS84"):
+    print("Height model set to 'WGS84'")
+for o in jo.iter("Output"):
+    d = Path(o.findtext("File_Dir")) / f"BIO_{o.findtext('File_Type')}_F{frame}_{o.findtext('Baseline')}_AAAAAA"
+    d.mkdir()
+    (d / "data").write_text("x")
+"""
+
+
+def zipped(pid):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(f"{pid}/{pid.lower()}.xml",
+                   '<p xmlns:g="urn:g"><g:validTime><g:TimePeriod><g:beginPosition>2026-12-16T00:48:02</g:beginPosition>'
+                   "<g:endPosition>2026-12-16T00:49:18</g:endPosition></g:TimePeriod></g:validTime></p>")
+    return buf.getvalue()
+
+
+class Fake(BaseHTTPRequestHandler):
+    catalogue, downloads = {}, []
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, body, kind="application/json"):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send(b'{"access_token": "a", "expires_in": 3600}')
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path.startswith("/dl/"):
+            self.downloads.append(url.path[4:])
+            return self.send(zipped(url.path[4:]), "application/zip")
+        cql = parse_qs(url.query)["filter"][0]
+        base = f"http://{self.headers['Host']}"
+        items = [{"id": i, "properties": {}, "assets": {"product": {"href": f"{base}/dl/{i}"}}}
+                 for i in self.catalogue.get(cql.split("'")[1], [])]
+        self.send(json.dumps({"features": items}).encode())
+
+
+@pytest.fixture
+def job(tmp_path, monkeypatch):
+    """A work folder with inputs and resources; job(**inputs) runs it and returns (exit code, report)."""
+    Fake.catalogue, Fake.downloads = dict(CATALOGUE), []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    bin_dir, work = tmp_path / "env" / "bin", tmp_path / "work"
+    bin_dir.mkdir(parents=True)
+    for name, code in (("python", PYTHON), ("bps_l1_framing_processor", FRAMING), ("bps_l1_processor", L1)):
+        (bin_dir / name).write_text(f"#!{sys.executable}\n{code}")
+        (bin_dir / name).chmod(0o755)
+    for d in ("dem", "GMF", "iri"):
+        (work / d).mkdir(parents=True)
+    manifest = tmp_path / "versions.json"
+    manifest.write_text(json.dumps({"versions": {"4.5.0": {"tag": "04.50", "bin": str(bin_dir)}}}))
+    for k, v in (("BPSRUN_STAC_URL", url), ("BPSRUN_IAM_URL", url), ("BPSRUN_MANIFEST", manifest), ("WORK_DIR", work)):
+        monkeypatch.setenv(k, str(v))
+    monkeypatch.setattr(preflight, "memory_gb", lambda: 32.0)
+
+    def run(**over):
+        inputs = {"RAW_0S": RAW, "BPS_version": "4.5.0", "Token": SECRET, "Mission_phase": "TOMOGRAPHIC",
+                  "Global_coverage_id": "1", "Baseline": "2"} | over
+        (work / "FSTEP-WPS-INPUT.properties").write_text("".join(f"{k}={v}\n" for k, v in inputs.items()))
+        code = __main__.main(["l1"])
+        return code, json.loads((work / "outDir" / "run_report.json").read_text())
+
+    run.out = work / "outDir"
+    yield run
+    server.shutdown()
+
+
+def test_every_frame_becomes_l1a_and_l1b_with_the_chosen_baseline(job):
+    code, report = job()
+    assert (code, report["status"], report["error"]) == (0, "done", None)
+    names = sorted(p.name for p in (job.out / "products").iterdir())
+    assert names == sorted(f"BIO_S1_{t}_F{f}_02_AAAAAA.zip" for f in ("061", "062")
+                           for t in ("SCS__1S", "SCS__1M", "DGM__1S"))
+    assert report["inputs_used"] == {"RAW_0M": RAW0M, "AUX_ORB": ORB, "AUX_ATT": ATT, "AUX_TEC": [TEC],
+                                     "AUX_INS": INS02, "AUX_PP1": PP1}
+    jo = (job.out / "joborders" / "L1_F061.xml").read_text()
+    assert all(s in jo for s in (ORB, ATT, TEC, INS02, PP1, "<Cfg_ID>DEM</Cfg_ID>", "<Cfg_ID>GMF</Cfg_ID>"))
+    [z] = (job.out / "report").iterdir()
+    packed = zipfile.ZipFile(z)
+    assert any(n.endswith("/run.log") for n in packed.namelist())
+    assert all(SECRET.encode() not in packed.read(n) for n in packed.namelist())
+
+
+def test_a_failed_frame_keeps_the_others(job, monkeypatch):
+    monkeypatch.setenv("STUB_FAIL_FRAME", "062")
+    code, report = job()
+    assert (code, report["status"]) == (0, "partial")
+    assert [f["status"] for f in report["frames"]] == ["done", "failed"]
+    assert "boom in frame" in report["frames"][1]["message"]
+
+
+def test_a_frame_made_on_the_ellipsoid_is_not_delivered(job, monkeypatch):
+    monkeypatch.setenv("STUB_WGS84", "1")
+    code, report = job()
+    assert (code, report["status"]) == (1, "failed") and "WGS84" in report["frames"][0]["message"]
+    assert not (job.out / "products").exists()
+
+
+def test_an_unreadable_aux_file_is_replaced_by_the_next(job, monkeypatch):
+    monkeypatch.setenv("STUB_UNREADABLE", INS02)
+    code, report = job()
+    assert code == 0 and report["inputs_used"]["AUX_INS"] == INS01
+    assert any("baseline 02" in w for w in report["warnings"])
+
+
+@pytest.mark.parametrize("gone, says", [("S1_RAW__0S", "is not in the MAAP catalogue"), ("S1_RAW__0M", "RAW_0M"),
+                                        ("AUX_ORB___", "AUX_ORB"), ("AUX_PP1___", "AUX_PP1"),
+                                        ("AUX_TEC___", "no AUX_TEC")])
+def test_a_missing_input_fails_the_job_before_the_large_downloads(job, gone, says):
+    del Fake.catalogue[gone]
+    code, report = job()
+    assert (code, report["status"]) == (1, "failed") and says in report["error"]
+    assert RAW not in Fake.downloads
+
+
+def test_a_missing_dem_names_the_folder(job, monkeypatch):
+    monkeypatch.setenv("STUB_DEM_MISSING", "<resources>/dem/copernicus")
+    code, report = job()
+    assert code == 1 and "work/dem/copernicus" in report["error"] and RAW not in Fake.downloads
+
+
+@pytest.mark.parametrize("over, says", [
+    ({"RAW_0S": ""}, "Missing input(s): RAW_0S"),
+    ({"RAW_0S": SECRET}, "RAW_0S must be"),
+    ({"RAW_0S": RAW0M}, "RAW_0S must be"),
+    ({"BPS_version": "4.4.1"}, "Choose one of: 4.5.0"),
+    ({"Mission_phase": "INTERFEROMETRIC"}, "is a TOMOGRAPHIC product"),
+    ({"Global_coverage_id": "2"}, "global coverage 1"),
+    ({"Baseline": "two"}, "Baseline must be"),
+])
+def test_wrong_inputs_are_explained_without_echoing_them(job, over, says):
+    code, report = job(**over)
+    assert code == 1 and says in report["error"] and SECRET not in report["error"]
+
+
+def test_the_form_ids_are_case_insensitive_and_the_token_is_hidden(job, tmp_path):
+    (tmp_path / "work" / "WPS-INPUT.properties").write_text(
+        f"raw_0s='{RAW}'\nbps_version=4.5.0\ntoken={SECRET}\nmission_phase=tomographic\n"
+        "global_coverage_id=1\nbaseline=02\n")
+    cfg = config.load_config(tmp_path / "work", ["4.5.0"])
+    assert cfg.baseline == "02" and cfg.raw_0s == RAW and SECRET not in repr(cfg)
