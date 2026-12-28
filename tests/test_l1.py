@@ -47,6 +47,8 @@ frame = next(p.findtext("Value") for p in jo.iter("Proc_Parameter") if p.findtex
 if frame == os.environ.get("STUB_FAIL_FRAME"):
     print("x [1]: [E] boom in frame", frame)
     sys.exit(128)
+if os.environ.get("STUB_WGS84"):
+    print("Height model set to 'WGS84'")
 for o in jo.iter("Output"):
     d = Path(o.findtext("File_Dir")) / f"BIO_{o.findtext('File_Type')}_F{frame}_{o.findtext('Baseline')}_AAAAAA"
     d.mkdir()
@@ -146,6 +148,13 @@ def test_a_failed_frame_keeps_the_others(job, monkeypatch):
     assert (code, report["status"]) == (0, "partial")
     assert [f["status"] for f in report["frames"]] == ["done", "failed"]
     assert "boom in frame" in report["frames"][1]["message"]
+
+
+def test_a_frame_made_on_the_ellipsoid_is_not_delivered(job, monkeypatch):
+    monkeypatch.setenv("STUB_WGS84", "1")
+    code, report = job()
+    assert (code, report["status"]) == (1, "failed") and "WGS84" in report["frames"][0]["message"]
+    assert not (job.out / "products").exists()
 
 
 def test_an_unreadable_aux_file_is_replaced_by_the_next(job, monkeypatch):

@@ -29,12 +29,12 @@ def ins_schema_error(version: str, schema_version: str | None) -> str | None:
 
 def read_aux(python: Path, kind: str, product: Path, version: str, dem_root: Path | None = None) -> dict:
     """Run this file under python (a BPS env's) and return its JSON answer."""
-    from bpsrun import bps  # orchestrator side only
+    from bpsrun import runner  # orchestrator side only
     cmd = [str(python), "-I", str(Path(__file__).resolve()), kind, str(product), version]
     if dem_root is not None:
         cmd.append(str(dem_root))
     p = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                       env=bps.bps_env(Path(python).parent.parent))
+                       env=runner.bps_env(Path(python).parent.parent))
     try:
         return json.loads(p.stdout.strip().splitlines()[-1])
     except (IndexError, ValueError):

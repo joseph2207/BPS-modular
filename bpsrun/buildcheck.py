@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from . import auxread
-from .bps import PROCESSORS, bps_env, bps_parse, render, sample_values, tag_for
+from .runner import PROCESSORS, bps_env, bps_parse, render, sample_values, tag_for
 
 # BPS's own CRS helper: fails when PROJ cannot open its database (every GeoTIFF write needs it)
 CRS_CHECK = ("from bps.transcoder.utils.gdal_utils import get_wgs84_wkt; "

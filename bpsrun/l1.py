@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 from datetime import timedelta
 from pathlib import Path
 
-from bpsrun import auth, auxread, bps, catalogue, download, frames, intellect, preflight
+from bpsrun import auth, auxread, catalogue, download, frames, intellect, preflight, runner
 from bpsrun.config import Config
 
 log = logging.getLogger(__name__)
@@ -71,7 +71,7 @@ def choose_aux(cfg, kind, candidates, dest, token, python, dem, warnings) -> tup
 
 
 def _l1a_l1b(out: Path, sw: str) -> list[Path]:
-    return [p for t in bps.L1_TYPES for p in sorted(out.glob(f"BIO_{sw}_{t}_*"))]
+    return [p for t in runner.L1_TYPES for p in sorted(out.glob(f"BIO_{sw}_{t}_*"))]
 
 
 def run(cfg: Config, installed: dict, work: Path, report: dict) -> None:
@@ -119,7 +119,7 @@ def run(cfg: Config, installed: dict, work: Path, report: dict) -> None:
         raise RunError(f"Download failed: {e}") from None
 
     values = {"VERSION": installed["tag"], "CPU_CORES": str(preflight.cpus()),
-              "RAM_MB": str(int(gb * 1024 * bps.RAM_SHARE)), "BASELINE": cfg.baseline,
+              "RAM_MB": str(int(gb * 1024 * runner.RAM_SHARE)), "BASELINE": cfg.baseline,
               "TYPE_RAW0S": f"{sw}_RAW__0S", "PATH_RAW0S": str(l0 / s["raw0s"]["id"]),
               "TYPE_RAW0M": f"{sw}_RAW__0M", "PATH_RAW0M": str(l0 / s["raw0m"]["id"]),
               "PATH_AUX_ORB": str(l0 / s["orb"]["id"])}
@@ -132,7 +132,7 @@ def run(cfg: Config, installed: dict, work: Path, report: dict) -> None:
         start, stop = frames.read_valid_time(l0 / s["raw0s"]["id"])  # ESA's JOBuilder frames the RAW_0S validity
     except (ET.ParseError, ValueError) as e:
         raise RunError(f"Could not read the validity time of {cfg.raw_0s}: {e}") from None
-    if err := bps.run("L1F", "L1F", values | {"START_TIME": start, "STOP_TIME": stop, "OUTPUT_DIR": str(framing)},
+    if err := runner.run("L1F", "L1F", values | {"START_TIME": start, "STOP_TIME": stop, "OUTPUT_DIR": str(framing)},
                       bin_dir, out_dir, scratch):
         raise RunError(f"Framing failed. {err}")
     records = [r | {"swath": sw, "cycle": cfg.raw["cycle"]} for f in sorted(framing.glob("*.EOF"))
@@ -144,18 +144,18 @@ def run(cfg: Config, installed: dict, work: Path, report: dict) -> None:
 
     values |= {
         # BPS takes the DEM database root and finds the folder AUX_PP1 names under it
-        "CFG_FILES": bps.cfg_files_block({"DEM": str(res["DEM"]) if verdict["dem"] else None,
+        "CFG_FILES": runner.cfg_files_block({"DEM": str(res["DEM"]) if verdict["dem"] else None,
                                           **{n: str(res[n]) if verdict["iono"] else None for n in ("GMF", "IRI")}}),
         "PATH_AUX_ATT": str(l0 / s["att"]["id"]),
-        "AUX_TEC_INPUT": bps.aux_tec_block([str(l0 / t["id"]) for t in s["tec"]]),
+        "AUX_TEC_INPUT": runner.aux_tec_block([str(l0 / t["id"]) for t in s["tec"]]),
         "PATH_AUX_INS": str(in_dir / "AUX" / ins["id"]), "PATH_AUX_PP1": str(in_dir / "AUX" / pp1["id"]),
-        **{f"TYPE_{t}": f"{sw}_{t}" for t in bps.L1_TYPES}}
+        **{f"TYPE_{t}": f"{sw}_{t}" for t in runner.L1_TYPES}}
     for n, (r, row) in enumerate(zip(todo, report["frames"]), 1):
         name = f"L1_F{r['frame']:03d}"
         log.info("Processing frame %03d (%d of %d)", r["frame"], n, len(todo))
         out = scratch / name
         out.mkdir(parents=True, exist_ok=True)
-        err = bps.run("L1", name, values | {"OUTPUT_DIR": str(out), "START_TIME": r["start"], "STOP_TIME": r["stop"],
+        err = runner.run("L1", name, values | {"OUTPUT_DIR": str(out), "START_TIME": r["start"], "STOP_TIME": r["stop"],
                                             "FRAME_ID": f"{r['frame']:03d}", "FRAME_STATUS": r["status"]},
                       bin_dir, out_dir, scratch)
         if not err and not any(out.glob(f"BIO_{sw}_SCS__1S_*")):

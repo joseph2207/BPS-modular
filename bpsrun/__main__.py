@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from bpsrun import auth, bps, catalogue, config, intellect, l1, preflight
+from bpsrun import auth, catalogue, config, intellect, l1, preflight, runner
 
 log = logging.getLogger("bpsrun")
 EXPECTED = (config.InputError, preflight.PreflightError, l1.RunError, auth.AuthError, catalogue.CatalogueError)
@@ -18,7 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv not in (["l1"], ["versions"]):
         print("usage: python -m bpsrun l1 | versions", file=sys.stderr)
         return 2
-    manifest = bps.load_manifest()
+    manifest = runner.load_manifest()
     if argv == ["versions"]:
         for v, info in sorted(manifest["versions"].items()):
             print(v, info["tag"])
