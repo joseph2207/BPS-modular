@@ -1,4 +1,5 @@
-"""Build-time checks of every BPS env; writes the version manifest only if all pass (from BPS-L0-to-L2B)."""
+"""Build-time fixes and checks of every BPS env; writes the version manifest only if all pass (from BPS-L0-to-L2B).
+The fixes (bpsrun.bpsfixes) are applied first, so the checks run on the code the image ships."""
 from __future__ import annotations
 
 import argparse
@@ -9,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import auxread
+from . import auxread, bpsfixes
 from .runner import PROCESSORS, bps_env, bps_parse, render, sample_values, tag_for
 
 # BPS's own CRS helper: fails when PROJ cannot open its database (every GeoTIFF write needs it)
@@ -122,12 +123,14 @@ def main(argv: list[str] | None = None) -> int:
     for env in envs:
         v = env.name[4:]
         try:
+            fixes = bpsfixes.apply(env, v)
             check_env(env, v)
         except RuntimeError as e:
             print(f"FAIL: {e}", file=sys.stderr)
             return 1
-        print(f"ok {v}: L1 processors, tags, JobOrder parsers, framing libraries, ldd, activation, AUX readers, CRS")
-        versions[v] = {"tag": tag_for(v), "bin": str((env / "bin").resolve())}
+        print(f"ok {v}: L1 processors, tags, JobOrder parsers, framing libraries, ldd, activation, AUX readers, CRS"
+              + (f"; fixes: {', '.join(fixes)}" if fixes else ""))
+        versions[v] = {"tag": tag_for(v), "bin": str((env / "bin").resolve()), "fixes": fixes}
     h = hashlib.sha256()
     for f in sorted(a.locks.glob("*.lock")):
         h.update(f.read_bytes())

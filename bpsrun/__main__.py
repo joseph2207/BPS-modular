@@ -33,7 +33,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cfg = config.load_config(work, sorted(manifest["versions"]))
         report["inputs"] = cfg.public()
-        l1.run(cfg, manifest["versions"][cfg.bps_version], work, report)
+        installed = manifest["versions"][cfg.bps_version]
+        report["bps_fixes"] = installed.get("fixes", [])
+        log.info("Image %s, BPS %s", (manifest.get("image") or {}).get("tag", "unknown"), cfg.bps_version)
+        l1.run(cfg, installed, work, report)
     except EXPECTED as e:
         report["error"] = str(e)
         log.error("%s", e)
