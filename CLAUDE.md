@@ -20,4 +20,6 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
   https://cgi-italy.github.io/insula/docs/components/intellect/develop.html), not the whole domain.
 
 ## Gotcha
+- `bpsrun/bpsfixes.py` is part of the processor installation: every level needs it. BPS 4.4.x fails in L1 framing
+  without it (`set_from_utc_string`). Before dropping anything from BPS-L0-to-L2B, read what it fixes.
 - This repository uses SHA-256 object IDs: a fresh clone may need `git init --object-format=sha256`.

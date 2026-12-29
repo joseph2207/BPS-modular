@@ -53,6 +53,7 @@ Packages, `bps-modular`, Package settings, Change visibility).
 ## Code
 
 `bpsrun/` and `locks/` come from [BPS-L0-to-L2B](https://github.com/joseph2207/BPS-L0-to-L2B), cut down to what
-L1 needs. `scripts/lock.py` there regenerates the lockfiles when ESA releases a new BPS version.
+L1 needs; `bpsrun/bpsfixes.py` (ESA's fixes from BPS 4.5.0, applied to 4.4.x when the image is built) is its
+file, unchanged. `scripts/lock.py` there regenerates the lockfiles when ESA releases a new BPS version.
 
 Tests (no BPS and no MAAP account needed): `pip install requests pytest && python -m pytest tests`.

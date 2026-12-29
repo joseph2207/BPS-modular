@@ -39,10 +39,14 @@ jobs:
           # mode=min: only final-image layers; the large env layer must not churn the 10 GB cache
           cache-to: type=gha,mode=min
       - name: Tests in the image
+        shell: bash  # pipefail: a failing test fails the step through tee
         run: |
           docker run --rm --entrypoint /opt/conda/envs/orchestrator/bin/python \
             -v "$PWD/tests:/opt/bps/tests:ro" -w /opt/bps bps:ci \
-            -m pytest -q -p no:cacheprovider tests
+            -m pytest -q -p no:cacheprovider -rs tests | tee pytest.txt
+          echo "::notice title=pytest in the image::$(tail -n 1 pytest.txt)"
+          # every BPS version is installed here: a skipped test would be a check that silently did not run
+          ! grep -q skipped pytest.txt
       - name: Five versions listed
         run: |
           out=$(docker run --rm bps:ci versions)
