@@ -108,7 +108,7 @@ def aux_items(product_type, collections=AUX_COLLECTIONS, search=search, datetime
     for it in search(collections[0] if len(collections) == 1 else collections, f"product:type='{product_type}'", **kw):
         m = AUX_TAIL.search(it["id"])
         if not m:
-            log.warning("dropping item with unrecognised id: %s", it.get("id"))
+            log.debug("dropping item with unrecognised id: %s", it.get("id"))
             continue
         p = _product(it, it.get("collection") or collections[0])
         p["start"] = p["start"] or _stamp(m[1]).isoformat()

@@ -1,13 +1,15 @@
-"""The service inputs (ID=VALUE lines written by ESA MAAP Processing). Errors never repeat a value
-that was not validated: a token pasted into the wrong field must not reach the job log."""
+"""The service inputs. RAW_0S is a catalogue product: ESA MAAP Processing puts its zip in inDir/<input ID>/.
+The others are ID=VALUE lines. Errors never repeat such a value unless it was validated: a token pasted
+into the wrong field must not reach the job log."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from bpsrun.catalogue import parse_id
 
-KEYS = ("RAW_0S", "BPS_version", "Token", "Mission_phase", "Global_coverage_id", "Baseline")
+KEYS = ("BPS_version", "Token", "Mission_phase")
 PHASES = {"TOMOGRAPHIC": "T", "INTERFEROMETRIC": "I"}
 FILES = ("FSTEP-WPS-INPUT.properties", "WPS-INPUT.properties")
 
@@ -20,15 +22,18 @@ class InputError(Exception):
 class Config:
     raw_0s: str
     raw: dict  # parse_id of raw_0s
+    raw_zip: Path
     bps_version: str
     token: str = field(repr=False)
     mission_phase: str
-    global_coverage_id: int
-    baseline: str
+
+    @property
+    def baseline(self) -> str:
+        return self.raw["baseline"]
 
     def public(self) -> dict:
         return {"RAW_0S": self.raw_0s, "BPS_version": self.bps_version, "Mission_phase": self.mission_phase,
-                "Global_coverage_id": self.global_coverage_id, "Baseline": self.baseline}
+                "Baseline": self.baseline, "Global_coverage_id": self.raw["gc"]}
 
 
 def _read(work: Path) -> dict[str, str]:
@@ -46,30 +51,37 @@ def _read(work: Path) -> dict[str, str]:
     return out
 
 
-def load_config(work: Path, installed: list[str]) -> Config:
-    values = _read(work)
-    if missing := [k for k in KEYS if not values.get(k.lower())]:
-        raise InputError(f"Missing input(s): {', '.join(missing)}. Fill them in the service form.")
-    pid, version, token, phase, coverage, baseline = (values[k.lower()] for k in KEYS)
-
+def _find_raw_0s(work: Path) -> tuple[str, dict, Path]:
+    """Id, its parts and the zip of the one product in inDir."""
+    found = sorted(p for p in (work / "inDir").glob("*/*") if p.is_file() and p.name.upper().startswith("BIO_"))
+    if not found:
+        raise InputError("No product found in inDir. RAW_0S must be an input of type Catalogue product: select one "
+                         "Level 0 product from the catalogue.")
+    if len(found) > 1:
+        raise InputError(f"Select one RAW_0S product, not {len(found)}: {', '.join(p.name for p in found)}.")
+    pid = re.sub(r"\.zip$", "", found[0].name, flags=re.IGNORECASE)
     try:
         raw = parse_id(pid)
     except ValueError:
         raw = None
     if raw is None or raw["ptype"] != "RAW__0S":
-        raise InputError("RAW_0S must be the ID of a Biomass Level 0 product of type S1_RAW__0S, S2_RAW__0S "
-                         "or S3_RAW__0S, such as BIO_S1_RAW__0S_20261216T004802_20261216T004918_T_G01_M06_C07_"
-                         "T001_F013_01_E2IC78.")
+        raise InputError("RAW_0S must be a Biomass Level 0 product of type S1_RAW__0S, S2_RAW__0S or S3_RAW__0S, "
+                         f"not {found[0].name}.")
+    return pid, raw, found[0]
+
+
+def load_config(work: Path, installed: list[str]) -> Config:
+    values = _read(work)
+    if missing := [k for k in KEYS if not values.get(k.lower())]:
+        raise InputError(f"Missing input(s): {', '.join(missing)}. Fill them in the service form.")
+    version, token, phase = (values[k.lower()] for k in KEYS)
     if version not in installed:
         raise InputError(f"BPS_version is not installed. Choose one of: {', '.join(installed)}.")
     phase = phase.upper()
     if phase not in PHASES:
         raise InputError("Mission_phase must be TOMOGRAPHIC or INTERFEROMETRIC.")
+    pid, raw, archive = _find_raw_0s(work)
     if PHASES[phase] != raw["phase"]:
         real = next(k for k, v in PHASES.items() if v == raw["phase"])
         raise InputError(f"Mission_phase is {phase}, but {pid} is a {real} product.")
-    if not coverage.isdigit() or int(coverage) != raw["gc"]:
-        raise InputError(f"Global_coverage_id does not match {pid}, which belongs to global coverage {raw['gc']}.")
-    if not (baseline.isdigit() and 0 < int(baseline) < 100):
-        raise InputError("Baseline must be a number from 1 to 99, such as 02.")
-    return Config(pid, raw, version, token, phase, int(coverage), f"{int(baseline):02d}")
+    return Config(pid, raw, archive, version, token, phase)

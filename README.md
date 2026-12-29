@@ -5,9 +5,12 @@ services, one per processing level. So far: **L1** (Level 0 to L1A and L1B). L1C
 
 ## What the L1 job does
 
-You give one Level 0 product (`S1/S2/S3_RAW__0S`). The job finds its RAW_0M, AUX_ORB, AUX_ATT, AUX_TEC,
-AUX_INS and AUX_PP1 in the MAAP catalogue, downloads them, runs BPS framing, and runs the L1 processor on every
-frame of that product.
+You select one Level 0 product (`S1/S2/S3_RAW__0S`) from the catalogue; Intellect downloads it before the job
+starts. The job finds its RAW_0M, AUX_ORB, AUX_ATT, AUX_TEC, AUX_INS and AUX_PP1 in the MAAP catalogue, lists
+the products it selected, downloads them, runs BPS framing, and runs the L1 processor on every frame.
+
+The baseline and global coverage are those of the RAW_0S product. AUX_INS and AUX_PP1 of the same baseline are
+preferred; if the chosen BPS version can read none of them, the next best file is used and the log says so.
 
 ## Set up the service
 
@@ -17,18 +20,14 @@ In ESA MAAP Processing: *Integrate your own algorithm*, *Processing services*, n
    and CPU are starting values, not measured.
 2. **Sources**: paste [`services/l1/Dockerfile`](services/l1/Dockerfile) and
    [`services/l1/workflow.sh`](services/l1/workflow.sh) (tick *Executable*).
-3. **Input definitions**: all required, all literal **strings**.
+3. **Input definitions**, all required. Remove any other input.
 
-   | ID | What to enter | Example |
+   | ID | Type | What to enter |
    |---|---|---|
-   | `RAW_0S` | ID of the Level 0 product | `BIO_S1_RAW__0S_20261216T004802_20261216T004918_T_G01_M06_C07_T001_F013_01_E2IC78` |
-   | `BPS_version` | 4.4.2, 4.4.3, 4.4.4, 4.4.5 or 4.5.0 | `4.5.0` |
-   | `Token` | your MAAP offline token (portal.maap.eo.esa.int, valid 90 days) | |
-   | `Mission_phase` | `TOMOGRAPHIC` or `INTERFEROMETRIC` | `TOMOGRAPHIC` |
-   | `Global_coverage_id` | global coverage number | `1` |
-   | `Baseline` | baseline of the L1 products; AUX_INS and AUX_PP1 of this baseline are preferred | `02` |
-
-   `Mission_phase` and `Global_coverage_id` must match the `RAW_0S` name, or the job stops.
+   | `RAW_0S` | **Catalogue product** | one Level 0 product `S1/S2/S3_RAW__0S` |
+   | `BPS_version` | string | 4.4.2, 4.4.3, 4.4.4, 4.4.5 or 4.5.0 |
+   | `Token` | string | your MAAP offline token (portal.maap.eo.esa.int, valid 90 days) |
+   | `Mission_phase` | string | `TOMOGRAPHIC` or `INTERFEROMETRIC`; must match the `RAW_0S` product |
 4. **Output definitions**, format *Any other format*: `products` and `report`.
 5. **Build**.
 
@@ -37,12 +36,16 @@ The job's work folder must hold the BPS resource folders, which are not catalogu
 
 ## What you get
 
-- `products`: one zip per product, SCS__1S and SCS__1M (L1A) and DGM__1S (L1B), for every frame.
-- `report`: one zip with `run_report.json` (inputs used, one line per frame, warnings), `run.log`, the BPS logs
-  and the JobOrders.
+Always two zips:
 
-The job succeeds when at least one frame was processed; `run_report.json` then says `partial` if another frame
-failed. It fails when no frame was processed, and the reason is in the job's log.
+- `products/BPS_L1_products_<acquisition start>_<stop>.zip`: one folder per product, SCS__1S and SCS__1M (L1A)
+  and DGM__1S (L1B), for every processed frame. If there is none, it holds `NO_PRODUCTS.txt` with the reason.
+- `report/BPS_L1_report_<SUCCESS, PARTIAL or FAILED>_<run time>.zip`: `run_report.json` (inputs used, one line per
+  frame, warnings, AUX files that were skipped), `run.log`, the BPS logs and the JobOrders.
+
+**Intellect shows every job as successful, also a failed one**, because it saves the outputs only then. The name
+of the report zip says how the job went. Nothing is saved if the platform stops the container (memory or time
+limit, cancel).
 
 ## Publish the image (maintainer)
 

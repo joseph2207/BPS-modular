@@ -5,11 +5,12 @@ import sys
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from bpsrun import __main__, config, preflight
+from bpsrun import __main__, config, intellect, preflight
 
 SPAN = "20261216T004802_20261216T004918"
 RAW = f"BIO_S1_RAW__0S_{SPAN}_T_G01_M06_C07_T001_F013_01_E2IC78"
@@ -19,7 +20,7 @@ ORB, ATT, TEC = (f"BIO_AUX_{t}_{DAY}_01_E00001" for t in ("ORB___", "ATT___", "T
 FOREVER = "20260101T000000_20361231T235959"
 INS01, INS02 = f"BIO_AUX_INS____{FOREVER}_01_F00000", f"BIO_AUX_INS____{FOREVER}_02_E00000"
 PP1 = f"BIO_AUX_PP1____{FOREVER}_02_E00000"
-CATALOGUE = {"S1_RAW__0S": [RAW], "S1_RAW__0M": [RAW0M], "AUX_ORB___": [ORB], "AUX_ATT___": [ATT],
+CATALOGUE = {"S1_RAW__0M": [RAW0M], "AUX_ORB___": [ORB], "AUX_ATT___": [ATT],
              "AUX_TEC___": [TEC], "AUX_INS___": [INS01, INS02], "AUX_PP1___": [PP1]}
 SECRET = "offline-secret-token"
 
@@ -96,7 +97,7 @@ class Fake(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def job(tmp_path, monkeypatch):
-    """A work folder with inputs and resources; job(**inputs) runs it and returns (exit code, report)."""
+    """A work folder as Intellect fills it; job(**properties) runs it and returns (exit code, report)."""
     Fake.catalogue, Fake.downloads = dict(CATALOGUE), []
     server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -106,8 +107,9 @@ def job(tmp_path, monkeypatch):
     for name, code in (("python", PYTHON), ("bps_l1_framing_processor", FRAMING), ("bps_l1_processor", L1)):
         (bin_dir / name).write_text(f"#!{sys.executable}\n{code}")
         (bin_dir / name).chmod(0o755)
-    for d in ("dem", "GMF", "iri"):
+    for d in ("dem", "GMF", "iri", "inDir/RAW_0S"):
         (work / d).mkdir(parents=True)
+    (work / "inDir" / "RAW_0S" / f"{RAW}.ZIP").write_bytes(zipped(RAW))
     manifest = tmp_path / "versions.json"
     manifest.write_text(json.dumps({"versions": {"4.5.0": {"tag": "04.50", "bin": str(bin_dir)}}}))
     for k, v in (("BPSRUN_STAC_URL", url), ("BPSRUN_IAM_URL", url), ("BPSRUN_MANIFEST", manifest), ("WORK_DIR", work)):
@@ -115,88 +117,150 @@ def job(tmp_path, monkeypatch):
     monkeypatch.setattr(preflight, "memory_gb", lambda: 32.0)
 
     def run(**over):
-        inputs = {"RAW_0S": RAW, "BPS_version": "4.5.0", "Token": SECRET, "Mission_phase": "TOMOGRAPHIC",
-                  "Global_coverage_id": "1", "Baseline": "2"} | over
-        (work / "FSTEP-WPS-INPUT.properties").write_text("".join(f"{k}={v}\n" for k, v in inputs.items()))
+        inputs = {"BPS_version": "4.5.0", "Token": SECRET, "Mission_phase": "TOMOGRAPHIC"} | over
+        (work / "FSTEP-WPS-INPUT.properties").write_text("".join(f'{k}="{v}"\n' for k, v in inputs.items()))
         code = __main__.main(["l1"])
         return code, json.loads((work / "outDir" / "run_report.json").read_text())
 
-    run.out = work / "outDir"
+    run.work, run.out = work, work / "outDir"
     yield run
     server.shutdown()
 
 
-def test_every_frame_becomes_l1a_and_l1b_with_the_chosen_baseline(job):
+def outputs(job):
+    """The one zip of each output folder."""
+    [products], [report] = (job.out / "products").iterdir(), (job.out / "report").iterdir()
+    return zipfile.ZipFile(products), zipfile.ZipFile(report)
+
+
+def folders(archive):
+    return sorted({n.split("/")[0] for n in archive.namelist()})
+
+
+def made(*frames):
+    return sorted(f"BIO_S1_{t}_F{f}_01_AAAAAA" for f in frames for t in ("SCS__1S", "SCS__1M", "DGM__1S"))
+
+
+def test_one_products_zip_and_one_report_zip_with_the_raw_0s_baseline(job):
     code, report = job()
-    assert (code, report["status"], report["error"]) == (0, "done", None)
-    names = sorted(p.name for p in (job.out / "products").iterdir())
-    assert names == sorted(f"BIO_S1_{t}_F{f}_02_AAAAAA.zip" for f in ("061", "062")
-                           for t in ("SCS__1S", "SCS__1M", "DGM__1S"))
-    assert report["inputs_used"] == {"RAW_0M": RAW0M, "AUX_ORB": ORB, "AUX_ATT": ATT, "AUX_TEC": [TEC],
-                                     "AUX_INS": INS02, "AUX_PP1": PP1}
-    jo = (job.out / "joborders" / "L1_F061.xml").read_text()
-    assert all(s in jo for s in (ORB, ATT, TEC, INS02, PP1, "<Cfg_ID>DEM</Cfg_ID>", "<Cfg_ID>GMF</Cfg_ID>"))
-    [z] = (job.out / "report").iterdir()
-    packed = zipfile.ZipFile(z)
+    assert (code, report["status"], report["error"]) == (0, "success", None)
+    products, packed = outputs(job)
+    assert Path(products.filename).name == f"BPS_L1_products_{SPAN}.zip"
+    assert folders(products) == made("061", "062")
+    assert Path(packed.filename).name.startswith("BPS_L1_report_SUCCESS_")
     assert any(n.endswith("/run.log") for n in packed.namelist())
     assert all(SECRET.encode() not in packed.read(n) for n in packed.namelist())
+    assert (report["inputs"]["Baseline"], report["inputs"]["Global_coverage_id"]) == ("01", 1)
+    jo = (job.out / "joborders" / "L1_F061.xml").read_text()
+    assert all(s in jo for s in (str(job.work / "work" / "L0" / RAW), ORB, ATT, TEC, INS01, PP1,
+                                 "<Cfg_ID>DEM</Cfg_ID>", "<Cfg_ID>GMF</Cfg_ID>"))
+    assert RAW not in Fake.downloads
+
+
+def test_the_log_names_the_selected_products_and_no_other(job, monkeypatch):
+    monkeypatch.setenv("STUB_UNREADABLE", INS01)
+    _, report = job()
+    text = (job.out / "run.log").read_text()
+    assert all(pid in text for pid in (RAW, RAW0M, ORB, ATT, TEC, INS02, PP1))
+    assert INS01 not in text and "WARNING" not in text
+    assert "no file of baseline 01 that BPS 4.5.0 can read" in text
+    assert report["skipped_aux"] == [{"id": INS01, "reason": "bad schema"}]
 
 
 def test_a_failed_frame_keeps_the_others(job, monkeypatch):
     monkeypatch.setenv("STUB_FAIL_FRAME", "062")
     code, report = job()
     assert (code, report["status"]) == (0, "partial")
-    assert [f["status"] for f in report["frames"]] == ["done", "failed"]
+    products, packed = outputs(job)
+    assert folders(products) == made("061") and "_PARTIAL_" in packed.filename
     assert "boom in frame" in report["frames"][1]["message"]
+
+
+def failed(job, code, report, says):
+    """A failed job still ends with code 0 and both outputs, and both say why."""
+    assert (code, report["status"]) == (0, "failed")
+    products, packed = outputs(job)
+    assert folders(products) == ["NO_PRODUCTS.txt"] and says in products.read("NO_PRODUCTS.txt").decode()
+    assert "_FAILED_" in packed.filename
 
 
 def test_a_frame_made_on_the_ellipsoid_is_not_delivered(job, monkeypatch):
     monkeypatch.setenv("STUB_WGS84", "1")
-    code, report = job()
-    assert (code, report["status"]) == (1, "failed") and "WGS84" in report["frames"][0]["message"]
-    assert not (job.out / "products").exists()
+    failed(job, *job(), "WGS84")
 
 
-def test_an_unreadable_aux_file_is_replaced_by_the_next(job, monkeypatch):
-    monkeypatch.setenv("STUB_UNREADABLE", INS02)
-    code, report = job()
-    assert code == 0 and report["inputs_used"]["AUX_INS"] == INS01
-    assert any("baseline 02" in w for w in report["warnings"])
-
-
-@pytest.mark.parametrize("gone, says", [("S1_RAW__0S", "is not in the MAAP catalogue"), ("S1_RAW__0M", "RAW_0M"),
-                                        ("AUX_ORB___", "AUX_ORB"), ("AUX_PP1___", "AUX_PP1"),
-                                        ("AUX_TEC___", "no AUX_TEC")])
+@pytest.mark.parametrize("gone, says", [("S1_RAW__0M", "RAW_0M"), ("AUX_ORB___", "AUX_ORB"),
+                                        ("AUX_PP1___", "AUX_PP1"), ("AUX_TEC___", "no AUX_TEC")])
 def test_a_missing_input_fails_the_job_before_the_large_downloads(job, gone, says):
     del Fake.catalogue[gone]
-    code, report = job()
-    assert (code, report["status"]) == (1, "failed") and says in report["error"]
-    assert RAW not in Fake.downloads
+    failed(job, *job(), says)
+    assert RAW0M not in Fake.downloads
 
 
 def test_a_missing_dem_names_the_folder(job, monkeypatch):
     monkeypatch.setenv("STUB_DEM_MISSING", "<resources>/dem/copernicus")
-    code, report = job()
-    assert code == 1 and "work/dem/copernicus" in report["error"] and RAW not in Fake.downloads
+    failed(job, *job(), "work/dem/copernicus")
 
 
 @pytest.mark.parametrize("over, says", [
-    ({"RAW_0S": ""}, "Missing input(s): RAW_0S"),
-    ({"RAW_0S": SECRET}, "RAW_0S must be"),
-    ({"RAW_0S": RAW0M}, "RAW_0S must be"),
-    ({"BPS_version": "4.4.1"}, "Choose one of: 4.5.0"),
+    ({"BPS_version": ""}, "Missing input(s): BPS_version"),
+    ({"BPS_version": SECRET}, "Choose one of: 4.5.0"),
+    ({"Mission_phase": SECRET}, "Mission_phase must be"),
     ({"Mission_phase": "INTERFEROMETRIC"}, "is a TOMOGRAPHIC product"),
-    ({"Global_coverage_id": "2"}, "global coverage 1"),
-    ({"Baseline": "two"}, "Baseline must be"),
 ])
 def test_wrong_inputs_are_explained_without_echoing_them(job, over, says):
     code, report = job(**over)
-    assert code == 1 and says in report["error"] and SECRET not in report["error"]
+    failed(job, code, report, says)
+    assert SECRET not in report["error"]
 
 
-def test_the_form_ids_are_case_insensitive_and_the_token_is_hidden(job, tmp_path):
-    (tmp_path / "work" / "WPS-INPUT.properties").write_text(
-        f"raw_0s='{RAW}'\nbps_version=4.5.0\ntoken={SECRET}\nmission_phase=tomographic\n"
-        "global_coverage_id=1\nbaseline=02\n")
-    cfg = config.load_config(tmp_path / "work", ["4.5.0"])
-    assert cfg.baseline == "02" and cfg.raw_0s == RAW and SECRET not in repr(cfg)
+@pytest.mark.parametrize("names, says", [
+    ([], "Catalogue product"),
+    ([f"{RAW0M}.ZIP"], "must be a Biomass Level 0 product"),
+    ([f"{RAW}.ZIP", f"{RAW0M}.ZIP"], "Select one RAW_0S product, not 2"),
+])
+def test_a_wrong_catalogue_product_is_explained(job, names, says):
+    (job.work / "inDir" / "RAW_0S" / f"{RAW}.ZIP").unlink()
+    for n in names:
+        (job.work / "inDir" / "RAW_0S" / n).write_bytes(b"")
+    failed(job, *job(), says)
+
+
+def test_a_damaged_raw_0s_zip_is_explained(job):
+    (job.work / "inDir" / "RAW_0S" / f"{RAW}.ZIP").write_bytes(b"half a download")
+    failed(job, *job(), "is damaged")
+
+
+def test_an_unexpected_crash_still_saves_both_outputs(job, monkeypatch):
+    monkeypatch.setenv("BPSRUN_MANIFEST", str(job.work / "nowhere.json"))
+    failed(job, *job(), "FileNotFoundError")
+
+
+def test_products_that_cannot_be_zipped_leave_a_report(job, monkeypatch):
+    real = intellect.export_products
+
+    def full_disk(products, *a):
+        if products:
+            raise OSError("No space left on device")
+        return real(products, *a)
+
+    monkeypatch.setattr(intellect, "export_products", full_disk)
+    failed(job, *job(), "No space left")
+
+
+def test_any_input_id_and_key_case_work(job):
+    (job.work / "inDir" / "RAW_0S").rename(job.work / "inDir" / "product")
+    (job.work / "WPS-INPUT.properties").write_text(
+        f"bps_version=4.5.0\ntoken='{SECRET}'\nmission_phase=tomographic\nproduct=\"https://x/{RAW}\"\n")
+    cfg = config.load_config(job.work, ["4.5.0"])
+    assert (cfg.raw_0s, cfg.baseline, cfg.mission_phase) == (RAW, "01", "TOMOGRAPHIC") and SECRET not in repr(cfg)
+
+
+def test_the_report_is_saved_even_when_no_products_zip_can_be_written(job, monkeypatch):
+    def full_disk(*a):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(intellect, "export_products", full_disk)
+    code, report = job()
+    [packed] = (job.out / "report").iterdir()
+    assert (code, report["status"]) == (0, "failed") and "_FAILED_" in packed.name
