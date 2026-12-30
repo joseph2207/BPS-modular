@@ -23,6 +23,10 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
 - `desired_output` (optional enum, several): SCS_1S, DGM_1S, SCS_1M; none is all. BPS requires both SCS outputs, so
   only DGM__1S is left out of the JobOrder when not selected.
 - Intellect writes several enum choices as `ID="a,b"` and a blank optional input as `ID=` (seen with a probe job).
+- L1C (owner): its own image and its own copy of code and locks in `l1c/`; L1 is not touched. A fix needed in both is
+  made in both.
+- L1C (owner): always stack the L1A the user selected, even if a newer version exists. For the other repeat cycles
+  the highest last 6 characters wins.
 
 ## Corrections
 - Web access: ask for the exact page needed (e.g.
