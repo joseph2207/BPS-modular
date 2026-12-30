@@ -1,13 +1,14 @@
-"""L1 service: one RAW_0S -> L1A (SCS__1S, SCS__1M) and L1B (DGM__1S) of every frame in it.
+"""L1 service: one RAW_0S (a catalogue input) -> L1A (SCS__1S, SCS__1M) and L1B (DGM__1S) of every frame in it.
 The input selection, AUX choice, JobOrders and success checks are those of BPS-L0-to-L2B."""
 from __future__ import annotations
 
 import logging
 import xml.etree.ElementTree as ET
+import zipfile
 from datetime import timedelta
 from pathlib import Path
 
-from bpsrun import auth, auxread, catalogue, download, frames, intellect, preflight, runner
+from bpsrun import auth, auxread, catalogue, download, frames, preflight, runner
 from bpsrun.config import Config
 
 log = logging.getLogger(__name__)
@@ -23,16 +24,12 @@ def select(cfg: Config) -> dict:
     """The catalogue products needed for cfg.raw_0s; "aux" holds AUX_INS and AUX_PP1 candidates, best first."""
     raw, sw = cfg.raw, cfg.raw["swath"]
     span = catalogue.stac_range(raw["start"], raw["stop"])
-    item = next((i for i in catalogue.search(L0, f"product:type='{sw}_RAW__0S'", datetime=span)
-                 if i["id"] == cfg.raw_0s), None)
-    if item is None:
-        raise RunError(f"{cfg.raw_0s} is not in the MAAP catalogue ({L0}). Check the ID.")
     raw0ms = []
     for it in catalogue.search(L0, f"product:type='{sw}_RAW__0M'", datetime=span):
         try:
             m = catalogue.parse_id(it["id"])
         except ValueError:
-            log.warning("Ignoring a RAW_0M with an unrecognised id: %s", it["id"])
+            log.debug("Ignoring a RAW_0M with an unrecognised id: %s", it["id"])
             continue
         if m["phase"] == raw["phase"]:
             raw0ms.append(m | {"item": it})
@@ -50,34 +47,43 @@ def select(cfg: Config) -> dict:
         if not (items := catalogue.aux_items(kind, newest_only=False)):
             raise RunError(f"No {kind} file found in the MAAP catalogue.")
         aux[kind] = catalogue.rank_aux(items, cfg.baseline, [raw["start"], raw["stop"]])
-    return {"raw0s": catalogue._product(item, L0), "raw0m": catalogue._product(raw0m["item"], L0),
+    return {"raw0m": catalogue._product(raw0m["item"], L0),
             "orb": orb, "att": att, "tec": catalogue.match_tec(raw, tecs, raw["baseline"]), "aux": aux}
 
 
-def choose_aux(cfg, kind, candidates, dest, token, python, dem, warnings) -> tuple[dict, dict]:
-    """The first candidate that this BPS version can read, and what its reader says about it."""
+def choose_aux(cfg, kind, candidates, dest, token, python, dem, skipped) -> tuple[dict, dict]:
+    """The first candidate that this BPS version can read, and what its reader says about it. The others
+    are only recorded: the job log names the selected products."""
     for p in candidates:
         download.fetch(p, dest, token)
         r = auxread.read_aux(python, kind, dest / p["id"], cfg.bps_version, dem)
         if r["ok"]:
-            times = (cfg.raw["start"], cfg.raw["stop"])
-            if p["baseline"] != int(cfg.baseline):
-                warnings.append(f"No {kind} of baseline {cfg.baseline} for BPS {cfg.bps_version}: using {p['id']}.")
-            if not all(catalogue._utc(p["start"]) <= t <= catalogue._utc(p["end"]) for t in times):
-                warnings.append(f"{p['id']} is not valid on the acquisition date; it is still the best {kind}.")
             return p, r
-        log.warning("BPS %s cannot read %s (%s); trying the next file.", cfg.bps_version, p["id"], r.get("error"))
-    raise RunError(f"BPS {cfg.bps_version} cannot read any {kind} file in the catalogue: choose another BPS_version.")
+        skipped.append({"id": p["id"], "reason": r.get("error")})
+    raise RunError(f"BPS {cfg.bps_version} cannot read any {kind} file in the catalogue (reasons: skipped_aux in "
+                   "run_report.json). Choose another BPS_version.")
+
+
+def _notes(cfg: Config, p: dict) -> list[str]:
+    """What the user should know about a selected AUX file."""
+    notes = []
+    if p["baseline"] != int(cfg.baseline):
+        notes.append(f"baseline {p['baseline']:02d}: no file of baseline {cfg.baseline} that BPS "
+                     f"{cfg.bps_version} can read")
+    if not all(catalogue._utc(p["start"]) <= t <= catalogue._utc(p["end"]) for t in (cfg.raw["start"], cfg.raw["stop"])):
+        notes.append("not valid on the acquisition date, still the best there is")
+    return notes
 
 
 def _l1a_l1b(out: Path, sw: str) -> list[Path]:
     return [p for t in runner.L1_TYPES for p in sorted(out.glob(f"BIO_{sw}_{t}_*"))]
 
 
-def run(cfg: Config, installed: dict, work: Path, report: dict) -> None:
-    """Fill report as the job goes, so a failure still leaves what was chosen and made."""
-    in_dir, out_dir = work / "inDir", work / "outDir"
-    sw, l0 = cfg.raw["swath"], in_dir / "L0"
+def run(cfg: Config, installed: dict, work: Path, report: dict, made: list[Path]) -> None:
+    """Fill report and made as the job goes, so a failure still leaves what was chosen and produced."""
+    out_dir = work / "outDir"
+    scratch = work / "work"  # only products and report are saved by the platform
+    sw, l0, aux_dir = cfg.raw["swath"], scratch / "L0", scratch / "AUX"
     bin_dir, res = Path(installed["bin"]), preflight.resources(work)
     gb = preflight.memory_gb()
     preflight.check_memory(gb)
@@ -89,13 +95,17 @@ def run(cfg: Config, installed: dict, work: Path, report: dict) -> None:
     try:
         chosen = {}
         for kind, candidates in s["aux"].items():
-            chosen[kind] = choose_aux(cfg, kind, candidates, in_dir / "AUX", token, bin_dir / "python",
-                                      res.get("DEM"), report["warnings"])
+            chosen[kind] = choose_aux(cfg, kind, candidates, aux_dir, token, bin_dir / "python",
+                                      res.get("DEM"), report["skipped_aux"])
         (ins, _), (pp1, verdict) = chosen["AUX_INS___"], chosen["AUX_PP1___"]
-        report["inputs_used"] = {"RAW_0M": s["raw0m"]["id"], "AUX_ORB": s["orb"]["id"], "AUX_ATT": s["att"]["id"],
-                                 "AUX_TEC": [t["id"] for t in s["tec"]], "AUX_INS": ins["id"], "AUX_PP1": pp1["id"]}
-        for w in report["warnings"]:
-            log.warning("%s", w)
+        used = {"RAW_0S": cfg.raw_0s, "RAW_0M": s["raw0m"]["id"], "AUX_ORB": s["orb"]["id"],
+                "AUX_ATT": s["att"]["id"], "AUX_TEC": ", ".join(t["id"] for t in s["tec"]) or "none"}
+        for name, p in (("AUX_INS", ins), ("AUX_PP1", pp1)):
+            notes = _notes(cfg, p)
+            report["warnings"] += [f"{p['id']}: {n}." for n in notes]
+            used[name] = p["id"] + (f" ({'; '.join(notes)})" if notes else "")
+        report["inputs_used"] = used
+        log.info("Selected products:\n%s", "\n".join(f"  {k:<8} {v}" for k, v in used.items()))
 
         # fail on anything missing before the large downloads
         if verdict["dem_missing"]:
@@ -107,10 +117,9 @@ def run(cfg: Config, installed: dict, work: Path, report: dict) -> None:
             if not s["tec"]:
                 raise RunError(f"The catalogue has no AUX_TEC for this date, which {pp1['id']} needs.")
 
-        log.info("Downloading RAW_0S, RAW_0M and AUX files")
+        log.info("Downloading RAW_0M and AUX files")
         try:
-            for p in (s["raw0s"], s["raw0m"]):
-                download.fetch(p, l0, token)
+            download.fetch(s["raw0m"], l0, token)
         except download.Refused as e:
             raise RunError(f"MAAP refused the Level 0 download ({e}). Ask ESA MAAP support for L0 access.") from None
         for p in (s["orb"], s["att"], *s["tec"]):
@@ -118,18 +127,23 @@ def run(cfg: Config, installed: dict, work: Path, report: dict) -> None:
     except download.DownloadError as e:
         raise RunError(f"Download failed: {e}") from None
 
+    log.info("Unzipping RAW_0S")
+    try:
+        raw0s = download.extract(cfg.raw_zip, l0 / cfg.raw_0s)
+    except zipfile.BadZipFile:
+        raise RunError(f"The zip of {cfg.raw_0s} that Intellect downloaded is damaged: run the job again.") from None
+
     values = {"VERSION": installed["tag"], "CPU_CORES": str(preflight.cpus()),
               "RAM_MB": str(int(gb * 1024 * runner.RAM_SHARE)), "BASELINE": cfg.baseline,
-              "TYPE_RAW0S": f"{sw}_RAW__0S", "PATH_RAW0S": str(l0 / s["raw0s"]["id"]),
+              "TYPE_RAW0S": f"{sw}_RAW__0S", "PATH_RAW0S": str(raw0s),
               "TYPE_RAW0M": f"{sw}_RAW__0M", "PATH_RAW0M": str(l0 / s["raw0m"]["id"]),
               "PATH_AUX_ORB": str(l0 / s["orb"]["id"])}
 
     log.info("Framing")
-    scratch = work / "work"  # only products and report are saved by the platform
     framing = scratch / "framing"
     framing.mkdir(parents=True, exist_ok=True)
     try:
-        start, stop = frames.read_valid_time(l0 / s["raw0s"]["id"])  # ESA's JOBuilder frames the RAW_0S validity
+        start, stop = frames.read_valid_time(raw0s)  # ESA's JOBuilder frames the RAW_0S validity
     except (ET.ParseError, ValueError) as e:
         raise RunError(f"Could not read the validity time of {cfg.raw_0s}: {e}") from None
     if err := runner.run("L1F", "L1F", values | {"START_TIME": start, "STOP_TIME": stop, "OUTPUT_DIR": str(framing)},
@@ -148,7 +162,7 @@ def run(cfg: Config, installed: dict, work: Path, report: dict) -> None:
                                           **{n: str(res[n]) if verdict["iono"] else None for n in ("GMF", "IRI")}}),
         "PATH_AUX_ATT": str(l0 / s["att"]["id"]),
         "AUX_TEC_INPUT": runner.aux_tec_block([str(l0 / t["id"]) for t in s["tec"]]),
-        "PATH_AUX_INS": str(in_dir / "AUX" / ins["id"]), "PATH_AUX_PP1": str(in_dir / "AUX" / pp1["id"]),
+        "PATH_AUX_INS": str(aux_dir / ins["id"]), "PATH_AUX_PP1": str(aux_dir / pp1["id"]),
         **{f"TYPE_{t}": f"{sw}_{t}" for t in runner.L1_TYPES}}
     for n, (r, row) in enumerate(zip(todo, report["frames"]), 1):
         name = f"L1_F{r['frame']:03d}"
@@ -166,5 +180,6 @@ def run(cfg: Config, installed: dict, work: Path, report: dict) -> None:
             row.update(status="failed", message=err)
             log.error("Frame %03d failed: %s", r["frame"], err)
         else:
-            row["products"] = [intellect.export_product(p, out_dir).name for p in _l1a_l1b(out, sw)]
-            row["status"] = "done"
+            products = _l1a_l1b(out, sw)
+            made += products
+            row.update(status="done", products=[p.name for p in products])

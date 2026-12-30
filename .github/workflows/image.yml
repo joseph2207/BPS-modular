@@ -53,17 +53,18 @@ jobs:
           echo "$out"
           [ "$(echo "$out" | cut -d' ' -f1 | tr '\n' ' ')" = "4.4.2 4.4.3 4.4.4 4.4.5 4.5.0 " ]
       - name: Intellect L1 service image
-        # Inputs and dem/ in the work folder, as on ESA MAAP Processing. 4 GB of memory makes the job stop at the
-        # memory check, before any network call; it must end with exit code 1 and still write its report.
+        # The work folder as ESA MAAP Processing fills it: dem/, the properties file and the RAW_0S zip in
+        # inDir/RAW_0S/. With 4 GB of memory the job stops at the memory check, before any network call. A failed
+        # job must still end with exit code 0 (this shell stops otherwise) and write both outputs.
         run: |
           docker buildx build --builder default --load --build-arg BASE_IMAGE=bps:ci -t bps:l1 services/l1
-          w=$(mktemp -d); mkdir "$w/dem"
-          printf '%s\n' RAW_0S=BIO_S1_RAW__0S_20261216T004802_20261216T004918_T_G01_M06_C07_T001_F013_01_E2IC78 \
-            BPS_version=4.5.0 Token=not-a-real-token Mission_phase=TOMOGRAPHIC Global_coverage_id=1 Baseline=02 \
-            > "$w/FSTEP-WPS-INPUT.properties"
-          code=0; docker run --rm --memory 4g -v "$w:/home/worker/workDir" bps:l1 ignored-argument > out.txt 2>&1 || code=$?
+          w=$(mktemp -d); mkdir -p "$w/dem" "$w/inDir/RAW_0S"
+          touch "$w/inDir/RAW_0S/BIO_S1_RAW__0S_20261216T004802_20261216T004918_T_G01_M06_C07_T001_F013_01_E2IC78.ZIP"
+          printf '%s\n' BPS_version=4.5.0 Token=not-a-real-token Mission_phase=TOMOGRAPHIC > "$w/FSTEP-WPS-INPUT.properties"
+          docker run --rm --memory 4g -v "$w:/home/worker/workDir" bps:l1 ignored-argument > out.txt 2>&1
           cat out.txt
-          [ "$code" = 1 ] && grep -q "needs at least 20 GB" out.txt && ls "$w"/outDir/report/BPS_report_*.zip
+          grep -q "needs at least 20 GB" out.txt
+          ls "$w"/outDir/report/BPS_L1_report_FAILED_*.zip "$w"/outDir/products/BPS_L1_products_*.zip
       - name: Publish the tested image
         if: github.ref_type == 'tag'
         run: |

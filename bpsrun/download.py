@@ -1,4 +1,5 @@
-"""Download one MAAP product zip and leave it extracted as dest/<id> + dest/<id>.complete."""
+"""Download one MAAP product zip and leave it extracted as dest/<id> + dest/<id>.complete; extract() also
+serves the zip that ESA MAAP Processing downloads."""
 import shutil
 import time
 import zipfile
@@ -34,6 +35,22 @@ def _rm(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
+def extract(archive: Path, final: Path) -> Path:
+    """Check a product zip and leave its content as the folder final. BadZipFile when it is damaged."""
+    tmp = final.with_name(f"{final.name}.tmp")
+    _rm(tmp)
+    with zipfile.ZipFile(archive) as z:
+        if z.testzip() is not None:
+            raise zipfile.BadZipFile("corrupt zip")
+        z.extractall(tmp)  # py3.12 strips '..' and absolute paths; tmp keeps it contained anyway
+    kids = list(tmp.iterdir())
+    src = kids[0] if len(kids) == 1 and kids[0].is_dir() else tmp
+    _rm(final)
+    src.rename(final)
+    _rm(tmp)
+    return final
+
+
 def _attempt(p, dest, token, part, tmp):
     """One download+check+extract. Raises _Retry on a check failure, DownloadError on a 401 repeat handled by caller."""
     pid = p["id"]
@@ -61,19 +78,9 @@ def _attempt(p, dest, token, part, tmp):
     if p.get("size") is not None and n != p["size"]:
         raise _Retry(f"size {n} does not match expected {p['size']}")
     try:
-        with zipfile.ZipFile(part) as z:
-            if z.testzip() is not None:
-                raise _Retry("corrupt zip")
-            _rm(tmp)
-            z.extractall(tmp)  # py3.12 strips '..' and absolute paths; tmp keeps it contained anyway
-    except zipfile.BadZipFile:
-        raise _Retry("not a valid zip") from None
-    kids = list(tmp.iterdir())
-    src = kids[0] if len(kids) == 1 and kids[0].is_dir() else tmp
-    final = dest / pid
-    _rm(final)
-    src.rename(final)
-    _rm(tmp)
+        final = extract(part, dest / pid)
+    except zipfile.BadZipFile as e:
+        raise _Retry(f"not a valid zip ({e})") from None
     (dest / f"{pid}.complete").write_text("")
     part.unlink(missing_ok=True)
     return final
