@@ -60,7 +60,7 @@ jobs:
           docker buildx build --builder default --load --build-arg BASE_IMAGE=bps:ci -t bps:l1 services/l1
           w=$(mktemp -d); mkdir -p "$w/dem" "$w/inDir/RAW_0S"
           touch "$w/inDir/RAW_0S/BIO_S1_RAW__0S_20261216T004802_20261216T004918_T_G01_M06_C07_T001_F013_01_E2IC78.ZIP"
-          printf '%s\n' BPS_version=4.5.0 Token=not-a-real-token Mission_phase=TOMOGRAPHIC > "$w/FSTEP-WPS-INPUT.properties"
+          printf '%s\n' BPS_version=4.5.0 Token=not-a-real-token > "$w/FSTEP-WPS-INPUT.properties"
           docker run --rm --memory 4g -v "$w:/home/worker/workDir" bps:l1 ignored-argument > out.txt 2>&1
           cat out.txt
           grep -q "needs at least 20 GB" out.txt
