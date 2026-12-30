@@ -75,8 +75,8 @@ def _notes(cfg: Config, p: dict) -> list[str]:
     return notes
 
 
-def _l1a_l1b(out: Path, sw: str) -> list[Path]:
-    return [p for t in runner.L1_TYPES for p in sorted(out.glob(f"BIO_{sw}_{t}_*"))]
+def _numbers(frame_ids) -> str:
+    return ", ".join(f"{f:03d}" for f in frame_ids)
 
 
 def run(cfg: Config, installed: dict, work: Path, report: dict, made: list[Path]) -> None:
@@ -154,6 +154,12 @@ def run(cfg: Config, installed: dict, work: Path, report: dict, made: list[Path]
     if not records:
         raise RunError("BPS framing found no frame in this RAW_0S.")
     todo = [r for _, r in sorted(frames.one_record_per_frame(records).items())]
+    report["frames_in_product"] = in_product = [r["frame"] for r in todo]
+    if unknown := [f for f in cfg.frames if f not in in_product]:
+        raise RunError(f"Frame(s) {_numbers(unknown)} not in this RAW_0S. It has: {_numbers(in_product)}.")
+    todo = [r for r in todo if not cfg.frames or r["frame"] in cfg.frames]
+    log.info("Frames in this product: %s. Processing: %s. Delivering: %s.", _numbers(in_product),
+             _numbers(r["frame"] for r in todo), ", ".join(t.replace("__", "_") for t in cfg.outputs))
     report["frames"] = [{"frame": r["frame"], "status": "not run", "products": [], "message": ""} for r in todo]
 
     values |= {
@@ -163,7 +169,8 @@ def run(cfg: Config, installed: dict, work: Path, report: dict, made: list[Path]
         "PATH_AUX_ATT": str(l0 / s["att"]["id"]),
         "AUX_TEC_INPUT": runner.aux_tec_block([str(l0 / t["id"]) for t in s["tec"]]),
         "PATH_AUX_INS": str(aux_dir / ins["id"]), "PATH_AUX_PP1": str(aux_dir / pp1["id"]),
-        **{f"TYPE_{t}": f"{sw}_{t}" for t in runner.L1_TYPES}}
+        # BPS requires both SCS outputs in every run; DGM is left out of the JobOrder when not asked for
+        **{f"TYPE_{t}": f"{sw}_{t}" if t != "DGM__1S" or t in cfg.outputs else None for t in runner.L1_TYPES}}
     for n, (r, row) in enumerate(zip(todo, report["frames"]), 1):
         name = f"L1_F{r['frame']:03d}"
         log.info("Processing frame %03d (%d of %d)", r["frame"], n, len(todo))
@@ -176,10 +183,15 @@ def run(cfg: Config, installed: dict, work: Path, report: dict, made: list[Path]
             err = f"BPS finished without {sw}_SCS__1S."
         if not err and WGS84 in (out_dir / "logs" / f"{name}.log").read_text(errors="replace"):
             err = "BPS processed this frame on the WGS84 ellipsoid instead of the DEM."
+        if not err:
+            found = {t: sorted(out.glob(f"BIO_{sw}_{t}_*")) for t in cfg.outputs}
+            products = [p for paths in found.values() for p in paths]
+            made += products
+            row["products"] = [p.name for p in products]
+            if missing := [t for t, paths in found.items() if not paths]:
+                err = f"BPS made no {', '.join(missing)}."
         if err:
             row.update(status="failed", message=err)
             log.error("Frame %03d failed: %s", r["frame"], err)
         else:
-            products = _l1a_l1b(out, sw)
-            made += products
-            row.update(status="done", products=[p.name for p in products])
+            row["status"] = "done"
