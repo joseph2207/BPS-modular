@@ -14,7 +14,8 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
 ## Decisions
 - RAW_0S is a catalogue input. Intellect puts it in `inDir/<input ID>/<product ID>.ZIP` (seen with a probe job).
 - Baseline and global coverage come from the RAW_0S name. AUX_INS/AUX_PP1 of the same baseline are preferred.
-  ORB, ATT and TEC are matched on it too. Mission_phase stays an input.
+  ORB, ATT and TEC are matched on it too. No Mission_phase input:
+  the phase is in the RAW_0S name too.
 - Every job ends with exit code 0, because Intellect saves outputs only then. Exactly one zip in `products` and one
   in `report`; the report's name has the status.
 - The job log names the selected products, not the AUX files that were passed over.

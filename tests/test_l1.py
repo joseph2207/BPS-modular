@@ -119,7 +119,7 @@ def job(tmp_path, monkeypatch):
     monkeypatch.setattr(preflight, "memory_gb", lambda: 32.0)
 
     def run(**over):
-        inputs = {"BPS_version": "4.5.0", "Token": SECRET, "Mission_phase": "TOMOGRAPHIC"} | over
+        inputs = {"BPS_version": "4.5.0", "Token": SECRET} | over
         (work / "FSTEP-WPS-INPUT.properties").write_text("".join(f'{k}="{v}"\n' for k, v in inputs.items()))
         code = __main__.main(["l1"])
         return code, json.loads((work / "outDir" / "run_report.json").read_text())
@@ -207,8 +207,6 @@ def test_a_missing_dem_names_the_folder(job, monkeypatch):
 @pytest.mark.parametrize("over, says", [
     ({"BPS_version": ""}, "Missing input(s): BPS_version"),
     ({"BPS_version": SECRET}, "Choose one of: 4.5.0"),
-    ({"Mission_phase": SECRET}, "Mission_phase must be"),
-    ({"Mission_phase": "INTERFEROMETRIC"}, "is a TOMOGRAPHIC product"),
 ])
 def test_wrong_inputs_are_explained_without_echoing_them(job, over, says):
     code, report = job(**over)
@@ -253,9 +251,9 @@ def test_products_that_cannot_be_zipped_leave_a_report(job, monkeypatch):
 def test_any_input_id_and_key_case_work(job):
     (job.work / "inDir" / "RAW_0S").rename(job.work / "inDir" / "product")
     (job.work / "WPS-INPUT.properties").write_text(
-        f"bps_version=4.5.0\ntoken='{SECRET}'\nmission_phase=tomographic\nproduct=\"https://x/{RAW}\"\n")
+        f"bps_version=4.5.0\ntoken='{SECRET}'\nproduct=\"https://x/{RAW}\"\n")
     cfg = config.load_config(job.work, ["4.5.0"])
-    assert (cfg.raw_0s, cfg.baseline, cfg.mission_phase) == (RAW, "01", "TOMOGRAPHIC") and SECRET not in repr(cfg)
+    assert (cfg.raw_0s, cfg.baseline) == (RAW, "01") and SECRET not in repr(cfg)
 
 
 def test_the_report_is_saved_even_when_no_products_zip_can_be_written(job, monkeypatch):
@@ -271,7 +269,7 @@ def test_the_report_is_saved_even_when_no_products_zip_can_be_written(job, monke
 # as Intellect writes them: a blank optional input, and several choices of an enum as one comma list
 def test_blank_frames_means_all_and_only_the_selected_types_are_delivered(job):
     (job.work / "FSTEP-WPS-INPUT.properties").write_text(
-        f'Frames=\nBPS_version="4.5.0"\nToken="{SECRET}"\nMission_phase="TOMOGRAPHIC"\n'
+        f'Frames=\nBPS_version="4.5.0"\nToken="{SECRET}"\n'
         'desired_output="SCS_1M,SCS_1S"\n')
     assert __main__.main(["l1"]) == 0
     products, _ = outputs(job)
@@ -323,3 +321,8 @@ def test_frame_lists_and_ranges(text, frames):
 def test_a_badly_typed_choice_fails_before_any_download(job, over, says):
     failed(job, *job(**over), says)
     assert not Fake.downloads
+
+
+def test_a_leftover_mission_phase_input_is_ignored(job):
+    code, report = job(Mission_phase="INTERFEROMETRIC")  # a form that still has it, even a wrong value
+    assert (code, report["status"]) == (0, "success") and "Mission_phase" not in report["inputs"]

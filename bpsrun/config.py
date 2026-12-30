@@ -10,8 +10,7 @@ from pathlib import Path
 from bpsrun.catalogue import parse_id
 from bpsrun.runner import L1_TYPES
 
-KEYS = ("BPS_version", "Token", "Mission_phase")
-PHASES = {"TOMOGRAPHIC": "T", "INTERFEROMETRIC": "I"}
+KEYS = ("BPS_version", "Token")
 OUTPUTS = {t.replace("__", "_"): t for t in L1_TYPES}  # the desired_output entries: SCS_1S -> SCS__1S
 FILES = ("FSTEP-WPS-INPUT.properties", "WPS-INPUT.properties")
 
@@ -27,7 +26,6 @@ class Config:
     raw_zip: Path
     bps_version: str
     token: str = field(repr=False)
-    mission_phase: str
     frames: tuple[int, ...]  # empty: every frame
     outputs: tuple[str, ...]  # product types to deliver
 
@@ -36,8 +34,8 @@ class Config:
         return self.raw["baseline"]
 
     def public(self) -> dict:
-        return {"RAW_0S": self.raw_0s, "BPS_version": self.bps_version, "Mission_phase": self.mission_phase,
-                "Baseline": self.baseline, "Global_coverage_id": self.raw["gc"], "Frames": list(self.frames) or "all",
+        return {"RAW_0S": self.raw_0s, "BPS_version": self.bps_version, "Baseline": self.baseline,
+                "Global_coverage_id": self.raw["gc"], "Frames": list(self.frames) or "all",
                 "desired_output": [name for name, t in OUTPUTS.items() if t in self.outputs]}
 
 
@@ -100,15 +98,9 @@ def load_config(work: Path, installed: list[str]) -> Config:
     values = _read(work)
     if missing := [k for k in KEYS if not values.get(k.lower())]:
         raise InputError(f"Missing input(s): {', '.join(missing)}. Fill them in the service form.")
-    version, token, phase = (values[k.lower()] for k in KEYS)
+    version, token = (values[k.lower()] for k in KEYS)
     if version not in installed:
         raise InputError(f"BPS_version is not installed. Choose one of: {', '.join(installed)}.")
-    phase = phase.upper()
-    if phase not in PHASES:
-        raise InputError("Mission_phase must be TOMOGRAPHIC or INTERFEROMETRIC.")
     frames, outputs = _frames(values.get("frames", "")), _outputs(values.get("desired_output", ""))
     pid, raw, archive = _find_raw_0s(work)
-    if PHASES[phase] != raw["phase"]:
-        real = next(k for k, v in PHASES.items() if v == raw["phase"])
-        raise InputError(f"Mission_phase is {phase}, but {pid} is a {real} product.")
-    return Config(pid, raw, archive, version, token, phase, frames, outputs)
+    return Config(pid, raw, archive, version, token, frames, outputs)
