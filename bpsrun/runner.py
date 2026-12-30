@@ -61,6 +61,8 @@ def aux_tec_block(paths: list[str]) -> str:
 
 def render(kind: str, values: dict) -> str:
     text = (Path(__file__).parent / "templates" / f"{kind.lower()}.xml").read_text(encoding="utf-8")
+    if kind == "L1" and not values["TYPE_DGM__1S"]:  # an output that is not listed is not computed by BPS
+        text = re.sub(r"\s*<Output>\s*<File_Type>\{\{TYPE_DGM__1S\}\}.*?</Output>", "", text, flags=re.S)
     # the two blocks are XML already; everything else is text
     xml = re.sub(r"{{(\w+)}}", lambda m: values[m[1]] if m[1] in ("CFG_FILES", "AUX_TEC_INPUT")
                  else escape(str(values[m[1]])), text)

@@ -18,6 +18,10 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
 - Every job ends with exit code 0, because Intellect saves outputs only then. Exactly one zip in `products` and one
   in `report`; the report's name has the status.
 - The job log names the selected products, not the AUX files that were passed over.
+- `Frames` (optional): lists and ranges; blank is all; a frame not in the product fails the job and lists them.
+- `desired_output` (optional enum, several): SCS_1S, DGM_1S, SCS_1M; none is all. BPS requires both SCS outputs, so
+  only DGM__1S is left out of the JobOrder when not selected.
+- Intellect writes several enum choices as `ID="a,b"` and a blank optional input as `ID=` (seen with a probe job).
 
 ## Corrections
 - Web access: ask for the exact page needed (e.g.

@@ -51,6 +51,8 @@ if frame == os.environ.get("STUB_FAIL_FRAME"):
 if os.environ.get("STUB_WGS84"):
     print("Height model set to 'WGS84'")
 for o in jo.iter("Output"):
+    if o.findtext("File_Type").endswith(os.environ.get("STUB_NO_TYPE", "no-such-type")):
+        continue
     d = Path(o.findtext("File_Dir")) / f"BIO_{o.findtext('File_Type')}_F{frame}_{o.findtext('Baseline')}_AAAAAA"
     d.mkdir()
     (d / "data").write_text("x")
@@ -264,3 +266,60 @@ def test_the_report_is_saved_even_when_no_products_zip_can_be_written(job, monke
     code, report = job()
     [packed] = (job.out / "report").iterdir()
     assert (code, report["status"]) == (0, "failed") and "_FAILED_" in packed.name
+
+
+# as Intellect writes them: a blank optional input, and several choices of an enum as one comma list
+def test_blank_frames_means_all_and_only_the_selected_types_are_delivered(job):
+    (job.work / "FSTEP-WPS-INPUT.properties").write_text(
+        f'Frames=\nBPS_version="4.5.0"\nToken="{SECRET}"\nMission_phase="TOMOGRAPHIC"\n'
+        'desired_output="SCS_1M,SCS_1S"\n')
+    assert __main__.main(["l1"]) == 0
+    products, _ = outputs(job)
+    assert folders(products) == [n for n in made("061", "062") if "_SCS__1" in n]
+    assert "DGM__1S" not in (job.out / "joborders" / "L1_F061.xml").read_text()
+
+
+@pytest.mark.parametrize("choice, types", [("SCS_1S", ["SCS__1S"]), ("DGM_1S", ["DGM__1S"]),
+                                           ("scs__1m", ["SCS__1M"]), ("", ["DGM__1S", "SCS__1M", "SCS__1S"])])
+def test_desired_output(job, choice, types):
+    code, report = job(desired_output=choice)
+    assert (code, report["status"]) == (0, "success")
+    products, _ = outputs(job)
+    assert sorted({n.split("_", 2)[2].rsplit("_F", 1)[0] for n in folders(products)}) == types
+    jo = (job.out / "joborders" / "L1_F061.xml").read_text()
+    assert ("S1_DGM__1S" in jo) == ("DGM__1S" in types) and "S1_SCS__1S" in jo and "S1_SCS__1M" in jo
+
+
+def test_a_selected_product_that_bps_did_not_make_is_reported(job, monkeypatch):
+    monkeypatch.setenv("STUB_NO_TYPE", "DGM__1S")
+    code, report = job()
+    assert (code, report["status"]) == (0, "partial")
+    assert report["frames"][0]["message"] == "BPS made no DGM__1S."
+    products, _ = outputs(job)
+    assert folders(products) == [n for n in made("061", "062") if "DGM" not in n]
+
+
+def test_only_the_selected_frame_is_processed(job):
+    code, report = job(Frames="062")
+    assert (code, report["status"], report["frames_in_product"]) == (0, "success", [61, 62])
+    products, _ = outputs(job)
+    assert folders(products) == made("062") and [f["frame"] for f in report["frames"]] == [62]
+    assert not (job.out / "joborders" / "L1_F061.xml").exists()
+
+
+def test_a_frame_that_is_not_in_the_product_fails_and_lists_the_frames(job):
+    failed(job, *job(Frames="061-063"), "Frame(s) 063 not in this RAW_0S. It has: 061, 062.")
+    assert not (job.out / "joborders" / "L1_F061.xml").exists()
+
+
+@pytest.mark.parametrize("text, frames", [("056-058, F060", (56, 57, 58, 60)), (" 056 - 057 ", (56, 57)),
+                                          ("62 61;61", (61, 62)), ("", ())])
+def test_frame_lists_and_ranges(text, frames):
+    assert config._frames(text) == frames
+
+
+@pytest.mark.parametrize("over, says", [({"Frames": "abc"}, "Frames must be"), ({"Frames": "058-056"}, "Frames must be"),
+                                        ({"Frames": "0"}, "Frames must be"), ({"desired_output": "L1A"}, "can only hold")])
+def test_a_badly_typed_choice_fails_before_any_download(job, over, says):
+    failed(job, *job(**over), says)
+    assert not Fake.downloads
