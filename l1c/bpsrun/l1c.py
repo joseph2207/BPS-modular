@@ -133,16 +133,15 @@ def run(cfg: Config, installed: dict, work: Path, report: dict, made: list[Path]
             raise RunError(f"Stacking {len(ids)} dates needs about {math.ceil(need_disk / 1024)} GB of free storage, "
                            f"the job has {free // 1024} GB. Raise Storage in the service's Descriptor tab.")
 
+        try:
+            download.extract(cfg.scs_zip, l1a_dir / cfg.scs)
+        except zipfile.BadZipFile:
+            raise RunError(f"The zip of {cfg.scs} that Intellect downloaded is damaged: run the job again.") from None
         log.info("Downloading %d L1A products", len(others))
         for p in others:
             download.fetch(p, l1a_dir, token)
     except download.DownloadError as e:
         raise RunError(f"Download failed: {e}") from None
-
-    try:
-        download.extract(cfg.scs_zip, l1a_dir / cfg.scs)
-    except zipfile.BadZipFile:
-        raise RunError(f"The zip of {cfg.scs} that Intellect downloaded is damaged: run the job again.") from None
 
     sw, out = cfg.product["swath"], scratch / "L1C"
     out.mkdir(parents=True, exist_ok=True)

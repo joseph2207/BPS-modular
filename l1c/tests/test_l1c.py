@@ -274,6 +274,7 @@ def test_a_bad_stack_is_not_delivered(job, monkeypatch, stub, says):
 def test_a_damaged_input_zip_is_explained(job):
     (job.work / "inDir" / "SX_SCS" / f"{SELECTED}.ZIP").write_bytes(b"half a download")
     failed(job, *job(), "is damaged")
+    assert Fake.downloads == [PPS_NEW]  # found before the large downloads
 
 
 def test_an_unexpected_crash_still_saves_both_outputs(job, monkeypatch):
