@@ -8,7 +8,8 @@ import zipfile
 from datetime import timedelta
 from pathlib import Path
 
-from bpsrun import auth, auxread, catalogue, download, frames, preflight, runner
+from bpscommon import auth, download
+from bpsrun import auxread, catalogue, frames, preflight, runner
 from bpsrun.config import Config
 
 log = logging.getLogger(__name__)

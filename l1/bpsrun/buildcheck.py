@@ -1,5 +1,5 @@
 """Build-time fixes and checks of every BPS env; writes the version manifest only if all pass (from BPS-L0-to-L2B).
-The fixes (bpsrun.bpsfixes) are applied first, so the checks run on the code the image ships."""
+The fixes (bpscommon.bpsfixes) are applied first, so the checks run on the code the image ships."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import auxread, bpsfixes
+from bpscommon import bpsfixes
+
+from . import auxread
 from .runner import PROCESSORS, bps_env, bps_parse, render, sample_values, tag_for
 
 # BPS's own CRS helper: fails when PROJ cannot open its database (every GeoTIFF write needs it)

@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from bpsrun import bpsfixes
-from bpsrun.bpsfixes import FIXES, apply, fixes_for
+from bpscommon import bpsfixes
+from bpscommon.bpsfixes import FIXES, apply, fixes_for
 
 LABELS = ["L2B FH quick-look mask (from BPS 4.5.0)", "L2B FD quick-look masks (from BPS 4.5.0)",
           "L1 framing orbit times (from BPS 4.5.0)", "L1 product orbit times (from BPS 4.5.0)",

@@ -1,16 +1,15 @@
-import sys
+import json
+import os
 from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 @pytest.fixture
 def manifest() -> dict:
     """The image's installed BPS versions; tests that need real BPS run only there."""
-    from bpsrun.runner import load_manifest
+    path = Path(os.environ.get("BPSRUN_MANIFEST") or "/opt/bps/versions.json")
     try:
-        return load_manifest()
+        return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         pytest.skip("no BPS manifest (set BPSRUN_MANIFEST)")

@@ -1,4 +1,4 @@
-name: image
+name: image-l1
 
 on:
   push:
@@ -30,6 +30,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          file: l1/Dockerfile
           load: true
           tags: bps:ci
           build-args: |
@@ -42,9 +43,10 @@ jobs:
         shell: bash  # pipefail: a failing test fails the step through tee
         run: |
           docker run --rm --entrypoint /opt/conda/envs/orchestrator/bin/python \
-            -v "$PWD/tests:/opt/bps/tests:ro" -w /opt/bps bps:ci \
-            -m pytest -q -p no:cacheprovider -rs tests | tee pytest.txt
-          echo "::notice title=pytest in the image::$(tail -n 1 pytest.txt)"
+            -v "$PWD/l1/tests:/opt/bps/tests:ro" -v "$PWD/common/tests:/opt/bps/common_tests:ro" \
+            -v "$PWD/conftest.py:/opt/bps/conftest.py:ro" -w /opt/bps bps:ci \
+            -m pytest -q -p no:cacheprovider -rs tests common_tests | tee pytest.txt
+          echo "::notice title=L1 pytest in the image::$(tail -n 1 pytest.txt)"
           # every BPS version is installed here: a skipped test would be a check that silently did not run
           ! grep -q skipped pytest.txt
       - name: Five versions listed
@@ -57,7 +59,7 @@ jobs:
         # inDir/RAW_0S/. With 4 GB of memory the job stops at the memory check, before any network call. A failed
         # job must still end with exit code 0 (this shell stops otherwise) and write both outputs.
         run: |
-          docker buildx build --builder default --load --build-arg BASE_IMAGE=bps:ci -t bps:l1 services/l1
+          docker buildx build --builder default --load --build-arg BASE_IMAGE=bps:ci -t bps:l1 l1/intellect
           w=$(mktemp -d); mkdir -p "$w/dem" "$w/inDir/RAW_0S"
           touch "$w/inDir/RAW_0S/BIO_S1_RAW__0S_20261216T004802_20261216T004918_T_G01_M06_C07_T001_F013_01_E2IC78.ZIP"
           printf '%s\n' BPS_version=4.5.0 Token=not-a-real-token > "$w/FSTEP-WPS-INPUT.properties"

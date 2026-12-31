@@ -20,8 +20,8 @@ In ESA MAAP Processing: *Integrate your own algorithm*, *Processing services*, n
 
 1. **Descriptor**, required resources: Memory 64 GB, Storage 100 GB, 8 CPU. Storage and CPU are not measured.
    BPS's own formula asks for about 26 GB of memory for 3 products, 41 GB for 6 and 49 GB for 7.
-2. **Sources**: paste [`services/l1c/Dockerfile`](../services/l1c/Dockerfile) and
-   [`services/l1c/workflow.sh`](../services/l1c/workflow.sh) (tick *Executable*).
+2. **Sources**: paste [`l1c/intellect/Dockerfile`](intellect/Dockerfile) and
+   [`l1c/intellect/workflow.sh`](intellect/workflow.sh) (tick *Executable*).
 3. **Input definitions**, all required. Remove any other input.
 
    | ID | Type | What to enter |
@@ -55,8 +55,6 @@ Packages, `bps-modular-l1c`, Package settings, Change visibility).
 
 ## Code
 
-This folder is its own copy, so L1 and L1C can change separately: **a fix that both need is made twice** (start with
-`diff -r ../bpsrun bpsrun`). The stacking parts come from
-[BPS-L0-to-L2B](https://github.com/joseph2207/BPS-L0-to-L2B). `locks/` and `bpsrun/bpsfixes.py` are copies.
-
-Tests (no BPS and no MAAP account needed), from this folder: `pip install requests pytest && python -m pytest tests`.
+This folder holds everything that is L1C's alone; login, download, BPS fixes and lockfiles are in [`../common`](../common).
+The stacking parts come from [BPS-L0-to-L2B](https://github.com/joseph2207/BPS-L0-to-L2B). See the [main README](../README.md) for the
+tests.
