@@ -1,7 +1,7 @@
 # Project memory
 
 Goal: one ESA MAAP Processing (Intellect) Docker service per BPS level (L1, L1C, L2A, L2B), each with every BPS
-version 4.4.2 to 4.5.0, usable by non-experts. L1 is done first. Input retrieval and processor installation
+version 4.4.2 to 4.5.0, usable by non-experts. L1 works on MAAP. L1C is built, not yet run on real data. Input retrieval and processor installation
 follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
 
 ## How to work
@@ -27,6 +27,9 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
   made in both.
 - L1C (owner): always stack the L1A the user selected, even if a newer version exists. For the other repeat cycles
   the highest last 6 characters wins.
+- L1C inputs: `SX_SCS`, `BPS_version`, `Token`. 3 to 7 L1A. The FNF mask is in `/home/worker/workDir/fnf`.
+- MAAP catalogue (seen 2026-12-30): L1A items carry no `file:size`; filtering on `product:type`,
+  `eofeos:global_coverage_id`, `eofeos:major_cycle_id`, `track` and `frame` works.
 
 ## Corrections
 - Web access: ask for the exact page needed (e.g.
@@ -35,4 +38,5 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
 ## Gotcha
 - `bpsrun/bpsfixes.py` is part of the processor installation: every level needs it. BPS 4.4.x fails in L1 framing
   without it (`set_from_utc_string`). Before dropping anything from BPS-L0-to-L2B, read what it fixes.
+- From a chat sandbox the MAAP catalogue does not resolve; a temporary CI branch can query it.
 - This repository uses SHA-256 object IDs: a fresh clone may need `git init --object-format=sha256`.

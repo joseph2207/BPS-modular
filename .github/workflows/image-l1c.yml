@@ -1,0 +1,73 @@
+name: image-l1c
+
+on:
+  push:
+    branches: [main]
+    tags: ['l1c-20[0-9][0-9].[0-9][0-9].*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  IMAGE: ghcr.io/joseph2207/bps-modular-l1c
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: l1c
+          load: true
+          tags: bps-l1c:ci
+          build-args: |
+            IMAGE_TAG=${{ github.ref_name }}
+            COMMIT=${{ github.sha }}
+          # its own scope: the L1 workflow's cache is not overwritten
+          cache-from: type=gha,scope=l1c
+          cache-to: type=gha,mode=min,scope=l1c
+      - name: Tests in the image
+        shell: bash  # pipefail: a failing test fails the step through tee
+        run: |
+          docker run --rm --entrypoint /opt/conda/envs/orchestrator/bin/python \
+            -v "$PWD/l1c/tests:/opt/bps/tests:ro" -w /opt/bps bps-l1c:ci \
+            -m pytest -q -p no:cacheprovider -rs tests | tee pytest.txt
+          echo "::notice title=L1C pytest in the image::$(tail -n 1 pytest.txt)"
+          # every BPS version is installed here: a skipped test would be a check that silently did not run
+          ! grep -q skipped pytest.txt
+      - name: Five versions listed
+        run: |
+          out=$(docker run --rm bps-l1c:ci versions)
+          echo "$out"
+          [ "$(echo "$out" | cut -d' ' -f1 | tr '\n' ' ')" = "4.4.2 4.4.3 4.4.4 4.4.5 4.5.0 " ]
+      - name: Intellect L1C service image
+        # The work folder as ESA MAAP Processing fills it: fnf/, the properties file and the SX_SCS zip in
+        # inDir/SX_SCS/. The fnf folder is empty, so the job stops at BPS's own FNF reader, before any network
+        # call. A failed job must still end with exit code 0 (this shell stops otherwise) and write both outputs.
+        run: |
+          docker buildx build --builder default --load --build-arg BASE_IMAGE=bps-l1c:ci -t bps:l1c services/l1c
+          w=$(mktemp -d); mkdir -p "$w/fnf" "$w/inDir/SX_SCS"
+          touch "$w/inDir/SX_SCS/BIO_S1_SCS__1S_20261216T004732_20261216T004752_T_G01_M06_C07_T001_F059_02_E2IY8U.ZIP"
+          printf '%s\n' BPS_version=4.5.0 Token=not-a-real-token > "$w/FSTEP-WPS-INPUT.properties"
+          chmod -R a+rwX "$w"
+          docker run --rm -v "$w:/home/worker/workDir" bps:l1c ignored-argument > out.txt 2>&1
+          cat out.txt
+          grep -q "BPS 4.5.0 finds no FNF product" out.txt
+          ls "$w"/outDir/report/BPS_L1C_report_FAILED_*.zip "$w"/outDir/products/BPS_L1C_products_*.zip
+      - name: Publish the tested image
+        if: github.ref_type == 'tag'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for t in "${GITHUB_REF_NAME#l1c-}" latest; do docker tag bps-l1c:ci "$IMAGE:$t"; docker push "$IMAGE:$t"; done
