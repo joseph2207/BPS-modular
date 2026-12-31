@@ -1,7 +1,8 @@
 # BPS-modular
 
 ESA Biomass Processing Suite (BPS 4.4.2, 4.4.3, 4.4.4, 4.4.5, 4.5.0) as ESA MAAP Processing (Intellect)
-services, one per processing level. So far: **L1** (Level 0 to L1A and L1B). L1C, L2A and L2B are not done yet.
+services, one per processing level. So far: **L1** (Level 0 to L1A and L1B), described here, and **L1C** (L1A to L1C
+stack), a separate image and code described in [`l1c/README.md`](l1c/README.md). L2A and L2B are not done yet.
 
 ## What the L1 job does
 
