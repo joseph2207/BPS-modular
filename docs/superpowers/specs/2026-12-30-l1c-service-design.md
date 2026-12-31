@@ -1,6 +1,6 @@
 # L1C (Stack) service: design
 
-2026-12-30. Status: waiting for the owner's approval.
+2026-12-30. Status: approved by the owner; built in PR #6.
 
 ## What and why
 
