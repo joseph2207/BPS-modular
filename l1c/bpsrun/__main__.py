@@ -10,7 +10,8 @@ import sys
 import time
 from pathlib import Path
 
-from bpsrun import auth, catalogue, config, intellect, l1c, preflight, runner
+from bpscommon import auth
+from bpsrun import catalogue, config, intellect, l1c, preflight, runner
 
 log = logging.getLogger("bpsrun")
 EXPECTED = (config.InputError, preflight.PreflightError, l1c.RunError, auth.AuthError, catalogue.CatalogueError)

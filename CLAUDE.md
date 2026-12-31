@@ -23,8 +23,9 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
 - `desired_output` (optional enum, several): SCS_1S, DGM_1S, SCS_1M; none is all. BPS requires both SCS outputs, so
   only DGM__1S is left out of the JobOrder when not selected.
 - Intellect writes several enum choices as `ID="a,b"` and a blank optional input as `ID=` (seen with a probe job).
-- L1C (owner): its own image and its own copy of code and locks in `l1c/`; L1 is not touched. A fix needed in both is
-  made in both.
+- Layout (owner): `l1/` and `l1c/` hold everything that is that service's alone; files identical for the services are
+  in `common/` (`bpscommon`, locks, their tests). This replaces the earlier "separate copies" choice. Still separate
+  images and releases: a change in `common/` reaches a published image only when that service is tagged.
 - L1C (owner): always stack the L1A the user selected, even if a newer version exists. For the other repeat cycles
   the highest last 6 characters wins.
 - L1C inputs: `SX_SCS`, `BPS_version`, `Token`. 3 to 7 L1A. The FNF mask is in `/home/worker/workDir/fnf`.
@@ -36,7 +37,7 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
   https://cgi-italy.github.io/insula/docs/components/intellect/develop.html), not the whole domain.
 
 ## Gotcha
-- `bpsrun/bpsfixes.py` is part of the processor installation: every level needs it. BPS 4.4.x fails in L1 framing
+- `common/bpscommon/bpsfixes.py` is part of the processor installation: every level needs it. BPS 4.4.x fails in L1 framing
   without it (`set_from_utc_string`). Before dropping anything from BPS-L0-to-L2B, read what it fixes.
 - From a chat sandbox the MAAP catalogue does not resolve; a temporary CI branch can query it.
 - This repository uses SHA-256 object IDs: a fresh clone may need `git init --object-format=sha256`.

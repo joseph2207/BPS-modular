@@ -254,7 +254,7 @@ def test_no_readable_aux_pps_fails(job, monkeypatch):
 
 
 def test_a_failed_download_fails_the_job_instead_of_stacking_fewer(job, monkeypatch):
-    monkeypatch.setattr("bpsrun.download.BACKOFF", 0)
+    monkeypatch.setattr("bpscommon.download.BACKOFF", 0)
     Fake.broken = {OTHERS[2]}
     failed(job, *job(), "Download failed")
     assert not (job.out / "joborders").exists()

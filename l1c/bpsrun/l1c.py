@@ -7,7 +7,8 @@ import math
 import zipfile
 from pathlib import Path
 
-from bpsrun import auth, auxread, catalogue, download, preflight, runner
+from bpscommon import auth, download
+from bpsrun import auxread, catalogue, preflight, runner
 from bpsrun.config import Config
 
 log = logging.getLogger(__name__)
