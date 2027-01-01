@@ -33,6 +33,9 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
   `eofeos:global_coverage_id`, `eofeos:major_cycle_id`, `track` and `frame` works.
 - L2A (owner): inputs `SX_STA__1S`, `BPS_version`, `Token`. 2 to 7 L1C. No previous-cycle FD input. All L1C must name
   the same primary image, or the job fails and says which. The selected L1C is always used, as in L1C.
+- MAAP catalogue (seen 2027-01-01): `STA__1S` is in `BiomassLevel1c` (none in `BiomassLevel1cIOC` for the stack tried); the
+  same filter as for L1A works; items carry no `file:size` but have `eofeos:stack_id` and
+  `eofeos:is_coregistration_primary`. Track 15, G01 M03: 82 stacks, each with one stack id and one primary.
 
 ## Corrections
 - Web access: ask for the exact page needed (e.g.
