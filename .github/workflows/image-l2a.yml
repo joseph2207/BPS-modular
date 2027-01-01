@@ -1,0 +1,75 @@
+name: image-l2a
+
+on:
+  push:
+    branches: [main]
+    tags: ['l2a-20[0-9][0-9].[0-9][0-9].*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  IMAGE: ghcr.io/joseph2207/bps-modular-l2a
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: l2a/Dockerfile
+          load: true
+          tags: bps-l2a:ci
+          build-args: |
+            IMAGE_TAG=${{ github.ref_name }}
+            COMMIT=${{ github.sha }}
+          # its own scope, so the other workflows' caches are not overwritten
+          cache-from: type=gha,scope=l2a
+          cache-to: type=gha,mode=min,scope=l2a
+      - name: Tests in the image
+        shell: bash  # pipefail: a failing test fails the step through tee
+        run: |
+          docker run --rm --entrypoint /opt/conda/envs/orchestrator/bin/python \
+            -v "$PWD/l2a/tests:/opt/bps/tests:ro" -v "$PWD/common/tests:/opt/bps/common_tests:ro" \
+            -v "$PWD/conftest.py:/opt/bps/conftest.py:ro" -w /opt/bps bps-l2a:ci \
+            -m pytest -q -p no:cacheprovider -rs tests common_tests | tee pytest.txt
+          echo "::notice title=L2A pytest in the image::$(tail -n 1 pytest.txt)"
+          # every BPS version is installed here: a skipped test would be a check that silently did not run
+          ! grep -q skipped pytest.txt
+      - name: Five versions listed
+        run: |
+          out=$(docker run --rm bps-l2a:ci versions)
+          echo "$out"
+          [ "$(echo "$out" | cut -d' ' -f1 | tr '\n' ' ')" = "4.4.2 4.4.3 4.4.4 4.4.5 4.5.0 " ]
+      - name: Intellect L2A service image
+        # The work folder as ESA MAAP Processing fills it: fnf/, the properties file and the SX_STA__1S zip in
+        # inDir/SX_STA__1S/. The fnf folder is empty, so the job stops at BPS's own FNF reader, before any network
+        # call. A failed job must still end with exit code 0 (this shell stops otherwise) and write both outputs.
+        run: |
+          docker buildx build --builder default --load --build-arg BASE_IMAGE=bps-l2a:ci -t bps:l2a l2a/intellect
+          w=$(mktemp -d); mkdir -p "$w/fnf" "$w/inDir/SX_STA__1S"
+          touch "$w/inDir/SX_STA__1S/BIO_S1_STA__1S_20260426T231610_20260426T231630_T_G01_M03_C02_T015_F022_02_DS6ZVP.ZIP"
+          printf '%s\n' BPS_version=4.5.0 Token=not-a-real-token > "$w/FSTEP-WPS-INPUT.properties"
+          chmod -R a+rwX "$w"
+          docker run --rm -v "$w:/home/worker/workDir" bps:l2a ignored-argument > out.txt 2>&1
+          cat out.txt
+          grep -q "BPS 4.5.0 finds no FNF product" out.txt
+          ls "$w"/outDir/report/BPS_L2A_report_FAILED_*.zip "$w"/outDir/products/BPS_L2A_products_*.zip
+      - name: Publish the tested image
+        if: github.ref_type == 'tag'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for t in "${GITHUB_REF_NAME#l2a-}" latest; do docker tag bps-l2a:ci "$IMAGE:$t"; docker push "$IMAGE:$t"; done

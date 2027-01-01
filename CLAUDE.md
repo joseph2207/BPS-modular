@@ -1,7 +1,7 @@
 # Project memory
 
 Goal: one ESA MAAP Processing (Intellect) Docker service per BPS level (L1, L1C, L2A, L2B), each with every BPS
-version 4.4.2 to 4.5.0, usable by non-experts. L1 works on MAAP. L1C is built, not yet run on real data. Input retrieval and processor installation
+version 4.4.2 to 4.5.0, usable by non-experts. L1 and L1C work on MAAP (owner, 2026-12-31). L2A is built, not yet run on real data. Input retrieval and processor installation
 follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
 
 ## How to work
@@ -23,7 +23,7 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
 - `desired_output` (optional enum, several): SCS_1S, DGM_1S, SCS_1M; none is all. BPS requires both SCS outputs, so
   only DGM__1S is left out of the JobOrder when not selected.
 - Intellect writes several enum choices as `ID="a,b"` and a blank optional input as `ID=` (seen with a probe job).
-- Layout (owner): `l1/` and `l1c/` hold everything that is that service's alone; files identical for the services are
+- Layout (owner): `l1/`, `l1c/` and `l2a/` hold everything that is that service's alone; files identical for the services are
   in `common/` (`bpscommon`, locks, their tests). This replaces the earlier "separate copies" choice. Still separate
   images and releases: a change in `common/` reaches a published image only when that service is tagged.
 - L1C (owner): always stack the L1A the user selected, even if a newer version exists. For the other repeat cycles
@@ -31,6 +31,11 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
 - L1C inputs: `SX_SCS`, `BPS_version`, `Token`. 3 to 7 L1A. The FNF mask is in `/home/worker/workDir/fnf`.
 - MAAP catalogue (seen 2026-12-30): L1A items carry no `file:size`; filtering on `product:type`,
   `eofeos:global_coverage_id`, `eofeos:major_cycle_id`, `track` and `frame` works.
+- L2A (owner): inputs `SX_STA__1S`, `BPS_version`, `Token`. 2 to 7 L1C. No previous-cycle FD input. All L1C must name
+  the same primary image, or the job fails and says which. The selected L1C is always used, as in L1C.
+- MAAP catalogue (seen 2027-01-01): `STA__1S` is in `BiomassLevel1c` (none in `BiomassLevel1cIOC` for the stack tried); the
+  same filter as for L1A works; items carry no `file:size` but have `eofeos:stack_id` and
+  `eofeos:is_coregistration_primary`. Track 15, G01 M03: 82 stacks, each with one stack id and one primary.
 
 ## Corrections
 - Web access: ask for the exact page needed (e.g.
