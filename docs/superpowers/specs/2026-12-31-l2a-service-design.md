@@ -28,7 +28,7 @@ Outputs: `products` and `report`. Exit code 0 always, as in L1 and L1C.
 
 ## The job
 
-1. Check inputs, memory (20 GB, BPS-L0-to-L2B's minimum), the FNF folder and the token.
+1. Check inputs, the FNF folder, memory (20 GB, BPS-L0-to-L2B's minimum) and the token.
 2. Search the catalogue; stop if fewer than 2 products.
 3. Choose an `AUX_PP2_2A` the BPS version can read: same baseline first, then valid on the dates, then newest.
 4. Unpack the selected L1C, download the others, comparing primary images as they arrive.
