@@ -13,12 +13,15 @@ STA = "BIO_S1_STA__1S_20260426T231610_20260426T231630_T_G01_M03_C02_T015_F022_02
 API = "https://biomass.pal.maap.eo.esa.int/secure/api/v2.0"
 
 
-def jwt(typ):
+def jwt(**claims):
     part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
-    return f"{part({'alg': 'none'})}.{part({'typ': typ})}.signature"
+    return f"{part({'alg': 'none'})}.{part(claims)}.signature"
 
 
-OFFLINE, ACCESS = jwt("Offline"), jwt("Bearer")
+OFFLINE = jwt(typ="Offline")
+ACCESS = jwt(typ="Bearer", exp=4102444800, azp="pal-impersonate-client")  # ends in 2100
+EXPIRED = jwt(typ="Bearer", exp=1)
+REFRESH = jwt(typ="Refresh", exp=4102444800, azp="pal-impersonate-client")
 
 
 class Reply:
@@ -86,6 +89,13 @@ def test_l1_creates_and_launches_the_job(maap, capsys):
     assert OFFLINE not in out and "the-api-key" not in out
 
 
+def test_the_coding_access_token_is_passed_on(maap, capsys):
+    cli.l1([RAW, "4.4.4", ACCESS, "SCS_1S"])
+    assert maap.posts[0][2]["inputs"]["Token"] == [ACCESS]
+    out = capsys.readouterr().out
+    assert "access token ends 2100-01-01 00:00 UTC" in out and ACCESS not in out
+
+
 def test_l1_frames_and_several_outputs(maap):
     cli.l1([RAW, "4.5.0", OFFLINE, "--frames", "056-058,060", "scs__1s", "DGM_1S", "SCS_1S"])
     inputs = maap.posts[0][2]["inputs"]
@@ -111,7 +121,8 @@ def test_operational_collection_before_ioc(maap):
 
 
 @pytest.mark.parametrize("args, why", [
-    ([RAW, "4.4.4", ACCESS], "offline token"),
+    ([RAW, "4.4.4", EXPIRED], "expired"),
+    ([RAW, "4.4.4", REFRESH], "MAAP_CATALOGUE_ACCESS_TOKEN"),
     ([RAW, "4.4.4", "SCS_1S"], "not a MAAP token"),  # the token variable was empty
     ([SCS, "4.4.4", OFFLINE], "RAW__0S"),
     ([RAW, "4.3.1", OFFLINE], "4.4.2"),
@@ -122,7 +133,7 @@ def test_operational_collection_before_ioc(maap):
 def test_bad_arguments_stop_before_any_request(maap, capsys, args, why):
     message = fails(cli.l1, args, capsys)
     assert why in message
-    assert ACCESS not in message and OFFLINE not in message
+    assert not any(token in message for token in (EXPIRED, REFRESH, OFFLINE))
     assert maap.queries == maap.posts == []
 
 

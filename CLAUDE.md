@@ -37,13 +37,15 @@ follow https://github.com/joseph2207/BPS-L0-to-L2B (not its overall design).
   same filter as for L1A works; items carry no `file:size` but have `eofeos:stack_id` and
   `eofeos:is_coregistration_primary`. Track 15, G01 M03: 82 stacks, each with one stack id and one primary.
 - CLI (`cli/`, runs in MAAP Coding): `bps_l1_modular`, `bps_l1c`, `bps_l2a_modular` <product ID> <BPS version>
-  <offline token>; L1 also takes outputs and `--frames`. Outputs go to the default folder. Services in Processing:
+  <token>; L1 also takes outputs and `--frames`. Outputs go to the default folder. Services in Processing:
   207 L1, 209 L1C, 210 L2A. API key from `INSULA_APIAUTH_TOKEN`, header `Authorization: apikey ...`.
 - A job's catalogue input is the STAC item's `assets.product.href` (identical to what past jobs show, seen
   2027-01-02). A search by `ids` needs `collections`, or finds nothing.
-- `$MAAP_CATALOGUE_ACCESS_TOKEN` in Coding is an access token (typ Bearer); the services need the offline token.
+- The services and the CLI take `$MAAP_CATALOGUE_ACCESS_TOKEN` of Coding (typ Bearer, 12 h, used as it is) or the
+  offline token (exchanged). `$MAAP_CATALOGUE_REFRESH_TOKEN` (client pal-impersonate-client) can't be exchanged.
 
 ## Corrections
+- A CLI command must run directly, with no setup step: use the token MAAP Coding already sets.
 - Never reuse a command name of ESA's CLI in Coding (`bps_l1`, `bps_stack`, `bps_l2a`): end it in `_modular`.
 - Web access: ask for the exact page needed (e.g.
   https://cgi-italy.github.io/insula/docs/components/intellect/develop.html), not the whole domain.

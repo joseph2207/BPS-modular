@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import time
 
 import requests
 
@@ -39,16 +40,23 @@ def _version(text):
     return text
 
 
+def _claims(token):
+    """What the token says about itself; ValueError or TypeError when it is not a token."""
+    header, payload, signature = token.split(".")
+    return dict(json.loads(base64.urlsafe_b64decode(payload + "===")))
+
+
 def _token(text):
     try:
-        header, payload, signature = text.split(".")
-        kind = json.loads(base64.urlsafe_b64decode(payload + "===")).get("typ")
-    except (ValueError, AttributeError):
+        claims = _claims(text)
+    except (ValueError, TypeError):
         raise argparse.ArgumentTypeError("not a MAAP token. Is the variable that holds it set?") from None
-    if kind == "Bearer":
-        raise argparse.ArgumentTypeError(
-            "this is a short-lived access token (MAAP_CATALOGUE_ACCESS_TOKEN holds one). The job needs your "
-            "MAAP offline token, valid 90 days, from https://portal.maap.eo.esa.int")
+    if claims.get("typ") == "Bearer":
+        if claims.get("exp", float("inf")) < time.time() + 60:
+            raise argparse.ArgumentTypeError(
+                "this access token has expired (it lasts 12 hours). Start a new MAAP Coding session for a new one")
+    elif claims.get("azp") == "pal-impersonate-client":  # the services cannot exchange it
+        raise argparse.ArgumentTypeError("this is the refresh token. Pass $MAAP_CATALOGUE_ACCESS_TOKEN instead")
     return text
 
 
@@ -96,7 +104,7 @@ def _run(level, argv):
     parser = argparse.ArgumentParser(description=f"Start a BPS {level} job in ESA MAAP Processing.")
     parser.add_argument("product", type=_product(product_type), help=f"ID of the {product_type} product")
     parser.add_argument("version", type=_version, help=f"BPS version: {', '.join(VERSIONS)}")
-    parser.add_argument("token", type=_token, help="your MAAP offline token")
+    parser.add_argument("token", type=_token, help="$MAAP_CATALOGUE_ACCESS_TOKEN, or your offline token")
     if level == "L1":
         parser.add_argument("outputs", nargs="*", type=_output, help=f"{', '.join(OUTPUTS)}; none: all")
         parser.add_argument("--frames", type=_frames, help="such as 056,057 or 056-058; default: all")
@@ -128,6 +136,10 @@ def _run(level, argv):
         if name not in ("BPS_version", "Token"):
             print(f"  {name}: {args.product if name == input_id else ', '.join(values)}")
     print(f"Launched. Monitor it at: {PROCESSING}/intellect/monitor/jobs/{job}")
+    claims = _claims(args.token)
+    if claims.get("typ") == "Bearer" and "exp" in claims:
+        ends = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(claims["exp"]))
+        print(f"Your access token ends {ends}: a job that has not downloaded its inputs by then fails.")
     print("Processing shows a failed job as successful too: the name of the report zip says how it went.")
 
 

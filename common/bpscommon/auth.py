@@ -1,4 +1,7 @@
-"""MAAP offline token -> short-lived access token. Tokens never go into messages or reprs."""
+"""The Token input -> access token: an offline token is exchanged for one, and MAAP Coding's access token is
+used as it is. Tokens never go into messages or reprs."""
+import base64
+import json
 import os
 import time
 
@@ -19,9 +22,20 @@ class AuthError(Exception):
     pass
 
 
+def _claims(token):
+    """What a JWT says about itself, unverified (MAAP verifies it); {} for anything else."""
+    try:
+        return dict(json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "===")))
+    except (IndexError, ValueError, TypeError):
+        return {}
+
+
 class Token:
-    def __init__(self, offline, url=None, clock=time.monotonic):
-        self._offline = offline
+    def __init__(self, given, url=None, clock=time.monotonic):
+        self._given = given
+        claims = _claims(given)
+        # set only for an access token ($MAAP_CATALOGUE_ACCESS_TOKEN): when it ends, in epoch seconds
+        self._ends = claims.get("exp", float("inf")) if claims.get("typ") == "Bearer" else None
         self._url = url or os.environ.get("BPSRUN_IAM_URL") or IAM_URL
         self._clock = clock
         self._access = None
@@ -34,6 +48,11 @@ class Token:
         self._access = None
 
     def bearer(self):
+        if self._ends is not None:
+            if self._ends - time.time() < MARGIN:
+                raise AuthError("Your MAAP access token has expired (it lasts 12 hours). Start a new MAAP Coding "
+                                "session for a new one, or use your offline token.")
+            return self._given
         if self._access is None or self._expires - self._clock() < MARGIN:
             self._exchange()
         return self._access
@@ -44,7 +63,7 @@ class Token:
             "client_id": "offline-token",
             "client_secret": CLIENT_SECRET,
             "scope": "offline_access openid",
-            "refresh_token": self._offline,
+            "refresh_token": self._given,
         }
         for attempt in range(RETRIES):
             if attempt:

@@ -26,7 +26,7 @@ In ESA MAAP Processing: *Integrate your own algorithm*, *Processing services*, n
    |---|---|---|
    | `RAW_0S` | **Catalogue product** | one Level 0 product `S1/S2/S3_RAW__0S` |
    | `BPS_version` | string | 4.4.2, 4.4.3, 4.4.4, 4.4.5 or 4.5.0 |
-   | `Token` | string | your MAAP offline token (portal.maap.eo.esa.int, valid 90 days) |
+   | `Token` | string | your MAAP offline token (portal.maap.eo.esa.int, valid 90 days), or `$MAAP_CATALOGUE_ACCESS_TOKEN` of MAAP Coding (12 hours) |
    | `Frames` | string, not required | frames to process, such as `056,057`, `056-058` or `056-058,060`; blank: all |
    | `desired_output` | enum, several choices, not required | `SCS_1S`, `DGM_1S`, `SCS_1M`; none selected: all |
 4. **Output definitions**, format *Any other format*: `products` and `report`.

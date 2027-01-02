@@ -13,21 +13,18 @@ To update, add `--force-reinstall --no-deps`. If a command is then "not found", 
 
 ## Your token
 
-The job needs your **MAAP offline token** (portal.maap.eo.esa.int, valid 90 days). `$MAAP_CATALOGUE_ACCESS_TOKEN`
-is a short-lived access token and is refused. To keep the offline token out of your shell history:
-
-```
-read -rsp "MAAP offline token: " MAAP_OFFLINE_TOKEN && export MAAP_OFFLINE_TOKEN
-```
+Pass `$MAAP_CATALOGUE_ACCESS_TOKEN`, which MAAP Coding sets for you. It lasts 12 hours, and a job needs it until it
+has downloaded its inputs, so a job that waits in the queue longer than that fails. Your MAAP offline token
+(portal.maap.eo.esa.int, 90 days) works too. `$MAAP_CATALOGUE_REFRESH_TOKEN` does not: the services cannot use it.
 
 Processing's API key is read from `INSULA_APIAUTH_TOKEN`, which ESA's own CLI uses too.
 
 ## Use
 
 ```
-bps_l1_modular  BIO_S3_RAW__0S_20261111T235652_20261111T235845_T_G01_M05_C06_T030_F004_01_E0RD55 4.4.4 $MAAP_OFFLINE_TOKEN SCS_1S
-bps_l1c         BIO_S1_SCS__1S_20260503T010257_20260503T010317_T_G01_M03_C04_T016_F049_02_DQTY71 4.4.4 $MAAP_OFFLINE_TOKEN
-bps_l2a_modular BIO_S1_STA__1S_20260426T231610_20260426T231630_T_G01_M03_C02_T015_F022_02_DS6ZVP 4.4.4 $MAAP_OFFLINE_TOKEN
+bps_l1_modular  BIO_S3_RAW__0S_20261111T235652_20261111T235845_T_G01_M05_C06_T030_F004_01_E0RD55 4.4.4 $MAAP_CATALOGUE_ACCESS_TOKEN SCS_1S
+bps_l1c         BIO_S1_SCS__1S_20260503T010257_20260503T010317_T_G01_M03_C04_T016_F049_02_DQTY71 4.4.4 $MAAP_CATALOGUE_ACCESS_TOKEN
+bps_l2a_modular BIO_S1_STA__1S_20260426T231610_20260426T231630_T_G01_M03_C02_T015_F022_02_DS6ZVP 4.4.4 $MAAP_CATALOGUE_ACCESS_TOKEN
 ```
 
 - BPS version: 4.4.2, 4.4.3, 4.4.4, 4.4.5 or 4.5.0.
