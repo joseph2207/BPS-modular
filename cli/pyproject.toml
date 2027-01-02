@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bps-modular-cli"  # not ESA's package names, so both can be installed
+version = "1.0.0"
+description = "Start BPS jobs of the BPS-modular services from ESA MAAP Coding"
+requires-python = ">=3.10"
+dependencies = ["requests"]
+
+[project.scripts]
+bps_l1_modular = "bps_modular_cli:l1"
+bps_l1c = "bps_modular_cli:l1c"
+bps_l2a_modular = "bps_modular_cli:l2a"
+
+[tool.setuptools]
+py-modules = ["bps_modular_cli"]

@@ -31,7 +31,7 @@ In ESA MAAP Processing: *Integrate your own algorithm*, *Processing services*, n
    |---|---|---|
    | `SX_STA__1S` | **Catalogue product** | one Level 1C product `S1/S2/S3_STA__1S` |
    | `BPS_version` | string | 4.4.2, 4.4.3, 4.4.4, 4.4.5 or 4.5.0 |
-   | `Token` | string | your MAAP offline token (portal.maap.eo.esa.int, valid 90 days) |
+   | `Token` | string | your MAAP offline token (portal.maap.eo.esa.int, valid 90 days), or `$MAAP_CATALOGUE_ACCESS_TOKEN` of MAAP Coding (12 hours) |
 4. **Output definitions**, format *Any other format*: `products` and `report`.
 5. **Build**.
 
