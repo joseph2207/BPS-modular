@@ -8,6 +8,7 @@ services, one per processing level. L2B is not done yet.
 | [`l1/`](l1/README.md) | L1 service, Level 0 to L1A and L1B: image, code, tests, Intellect files, user guide |
 | [`l1c/`](l1c/README.md) | L1C service, L1A to L1C stack: the same for stacking |
 | [`l2a/`](l2a/README.md) | L2A service, L1C to L2A: the same for L2A |
+| [`cli/`](cli/README.md) | commands that start these services' jobs from a terminal of ESA MAAP Coding |
 | `common/` | what all services use: MAAP login, download, BPS fixes, lockfiles, and their tests |
 
 ## Releases
@@ -38,4 +39,5 @@ pip install requests pytest
 python -m pytest l1/tests common/tests
 python -m pytest l1c/tests common/tests
 python -m pytest l2a/tests common/tests
+python -m pytest cli/tests
 ```

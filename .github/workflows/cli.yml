@@ -1,0 +1,29 @@
+name: cli
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.9', '3.12']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install ./cli pytest
+      - name: Tests
+        shell: bash
+        run: |
+          python -m pytest -q cli/tests | tee pytest.txt
+          echo "::notice title=CLI pytest, Python ${{ matrix.python }}::$(tail -n 1 pytest.txt)"
+      - name: The three commands are installed
+        run: for c in bps_l1_modular bps_l1c bps_l2a_modular; do "$c" -h; done
